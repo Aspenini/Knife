@@ -182,9 +182,11 @@
     <Row label="Show snapshots and pre-releases">
       <Switch bind:checked={s.showSnapshots} label="Show snapshots" />
     </Row>
-    <Row label="Check for Knife updates on launch">
-      <Switch bind:checked={s.checkForUpdates} label="Check for updates" />
-    </Row>
+    {#if !app.info?.portable}
+      <Row label="Check for Knife updates on launch">
+        <Switch bind:checked={s.checkForUpdates} label="Check for updates" />
+      </Row>
+    {/if}
   {:else if page === "java"}
     <Row label="Download Java automatically" help="Knife installs a compatible Eclipse Temurin runtime when a server needs one.">
       <Switch bind:checked={s.autoDownloadJava} label="Download Java automatically" />
@@ -219,9 +221,11 @@
       <Button onclick={downloadJava}><Download /> Download Temurin</Button>
     </div>
   {:else}
-    <Row label="Knife {app.info?.version}" help="Open-source Minecraft server manager">
+    <Row label="Knife {app.info?.version}" help={app.info?.portable ? "Portable edition. Update by replacing this folder's files; the data folder is kept." : "Open-source Minecraft server manager"}>
       <div class="flex items-center gap-2">
-        {#if update}
+        {#if app.info?.portable}
+          <span></span>
+        {:else if update}
           <Button variant="primary" loading={installing} onclick={installUpdate}>Install {update.version} and restart</Button>
         {:else}
           <Button loading={checking} onclick={checkUpdates}>{checked ? "Up to date" : "Check for updates"}</Button>

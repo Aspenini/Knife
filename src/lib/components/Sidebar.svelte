@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Settings, FolderInput, Play, Square, RotateCw, Copy, Trash2, PencilLine, FolderOpen } from "@lucide/svelte";
+  import { Plus, Package, Settings, FolderInput, Play, Square, RotateCw, Copy, Trash2, PencilLine, FolderOpen } from "@lucide/svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { app } from "../state.svelte";
   import { api } from "../api";
@@ -20,7 +20,8 @@
   let ctx = $state<{ x: number; y: number; server: ServerConfig } | null>(null);
 
   const addItems: MenuItem[] = [
-    { label: "New server", icon: Plus, onSelect: () => (app.dialog = "create") },
+    { label: "New server", icon: Plus, onSelect: () => ((app.createMode = "server"), (app.dialog = "create")) },
+    { label: "Import modpack", icon: Package, onSelect: () => ((app.createMode = "modpack"), (app.dialog = "create")) },
     { label: "Import existing", icon: FolderInput, onSelect: () => (app.dialog = "import") },
   ];
 

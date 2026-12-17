@@ -10,9 +10,21 @@
   import Input from "../ui/Input.svelte";
   import SearchSelect from "../ui/SearchSelect.svelte";
   import KindIcon from "../components/KindIcon.svelte";
+  import Segmented from "../ui/Segmented.svelte";
+  import ModpackForm from "./ModpackForm.svelte";
   import { memory } from "../format";
 
   let open = $state(true);
+  let mode = $state<"server" | "modpack">(app.createMode);
+  let modpackForm: ModpackForm | undefined = $state();
+  let modpackReady = $state(false);
+  let modpackBusy = $state(false);
+
+  function modpackDone(serverId: string) {
+    close();
+    app.select(serverId);
+    app.view = "console";
+  }
   let kind = $state<ServerKind>("paper");
   let name = $state("");
   let nameTouched = $state(false);
@@ -135,6 +147,18 @@
 </script>
 
 <Dialog bind:open title="New server" width="w-[640px]" onclose={() => (app.dialog = null)}>
+  <div class="mb-4">
+    <Segmented
+      bind:value={mode}
+      items={[
+        { value: "server", label: "Server" },
+        { value: "modpack", label: "Import modpack" },
+      ]}
+    />
+  </div>
+  {#if mode === "modpack"}
+    <ModpackForm bind:this={modpackForm} bind:ready={modpackReady} bind:busy={modpackBusy} onfinished={modpackDone} />
+  {:else}
   <div class="space-y-5">
     {#each groups as g (g.title)}
       {#if g.items.length}
@@ -207,8 +231,19 @@
 
     {#if error}<div class="text-[12px] text-err">{error}</div>{/if}
   </div>
+  {/if}
   {#snippet footer()}
-    <Button variant="ghost" onclick={close}>Cancel</Button>
-    <Button variant="primary" disabled={!canCreate} loading={creating} onclick={create}>Create server</Button>
+    {#if mode === "modpack"}
+      {#if modpackBusy}
+        <Button variant="ghost" onclick={() => modpackForm?.cancel()}>Cancel installation</Button>
+        <Button onclick={close}>Continue in background</Button>
+      {:else}
+        <Button variant="ghost" onclick={close}>Cancel</Button>
+        <Button variant="primary" disabled={!modpackReady} onclick={() => modpackForm?.install()}>Install modpack</Button>
+      {/if}
+    {:else}
+      <Button variant="ghost" onclick={close}>Cancel</Button>
+      <Button variant="primary" disabled={!canCreate} loading={creating} onclick={create}>Create server</Button>
+    {/if}
   {/snippet}
 </Dialog>

@@ -175,6 +175,11 @@ pub struct MrProject {
     pub id: String,
     pub title: String,
     pub icon_url: Option<String>,
+    /// "required", "optional", "unsupported" or "unknown".
+    #[serde(default)]
+    pub server_side: Option<String>,
+    #[serde(default)]
+    pub client_side: Option<String>,
 }
 
 pub async fn projects(http: &Http, ids: &[String]) -> Result<Vec<MrProject>> {

@@ -11,6 +11,7 @@ use crate::instance::{Instance, Status};
 use crate::java::{self, JavaRequirement, JavaRuntime};
 use crate::kind::{KindInfo, ServerKind};
 use crate::model::*;
+use crate::modpack::{self, ModpackInfo};
 use crate::players::{self, ListKind};
 use crate::providers::{Catalog, GameVersion, InstallRequest, LoaderVersion};
 use crate::proxy;
@@ -54,6 +55,46 @@ pub struct CreateServer {
     /// The user accepted the Minecraft EULA in the creation dialog.
     #[serde(default)]
     pub accept_eula: bool,
+    /// Java to use; automatic when omitted.
+    #[serde(default)]
+    pub java: Option<JavaChoice>,
+    /// Folder to create the server in; the servers folder when omitted.
+    #[serde(default)]
+    pub location: Option<PathBuf>,
+}
+
+/// Create a server from a Modrinth modpack (`.mrpack`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateFromModpack {
+    pub path: PathBuf,
+    pub name: String,
+    pub memory_mb: Option<u32>,
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub accept_eula: bool,
+    #[serde(default)]
+    pub java: Option<JavaChoice>,
+    #[serde(default)]
+    pub location: Option<PathBuf>,
+    /// Manifest paths the user chose not to install.
+    #[serde(default)]
+    pub excluded: Vec<String>,
+}
+
+/// A modpack as shown before installing it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModpackPreview {
+    #[serde(flatten)]
+    pub info: ModpackInfo,
+    pub java_requirement: JavaRequirement,
+}
+
+#[derive(Debug, Clone)]
+struct ModpackJob {
+    path: PathBuf,
+    excluded: HashSet<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -413,14 +454,53 @@ impl Knife {
     /// Create a new server. Installation runs as a background task; the server is
     /// registered once its software is installed.
     pub fn create_server(self: &Arc<Self>, req: CreateServer) -> Result<(ServerId, Uuid)> {
+        self.spawn_create(req, None)
+    }
+
+    /// Read a modpack and report what it contains and needs. Nothing is written.
+    pub async fn inspect_modpack(&self, path: PathBuf) -> Result<ModpackPreview> {
+        if !path.is_file() {
+            return Err(Error::validation("Modpack", "file does not exist"));
+        }
+        let mut info = tokio::task::spawn_blocking(move || modpack::inspect(&path)).await.map_err(|e| Error::other(e.to_string()))??;
+        modpack::check_with_modrinth(&self.http, &mut info).await;
+        let java_requirement = self.catalog.java_requirement(info.kind, &info.minecraft).await;
+        Ok(ModpackPreview { info, java_requirement })
+    }
+
+    /// Create a dedicated server from a Modrinth modpack: install the server
+    /// software the pack needs, download its server-side files and apply its
+    /// overrides. Runs as a background task like [`Knife::create_server`].
+    pub fn create_from_modpack(self: &Arc<Self>, req: CreateFromModpack) -> Result<(ServerId, Uuid)> {
+        let info = modpack::inspect(&req.path)?;
+        let create = CreateServer {
+            name: req.name,
+            kind: info.kind,
+            version: info.minecraft.clone(),
+            loader: info.loader.clone(),
+            memory_mb: req.memory_mb,
+            port: req.port,
+            accept_eula: req.accept_eula,
+            java: req.java,
+            location: req.location,
+        };
+        let job = ModpackJob { path: req.path, excluded: req.excluded.into_iter().collect() };
+        self.spawn_create(create, Some(job))
+    }
+
+    fn spawn_create(self: &Arc<Self>, req: CreateServer, modpack: Option<ModpackJob>) -> Result<(ServerId, Uuid)> {
         let name = validate_name(&req.name)?;
         if req.version.trim().is_empty() {
             return Err(Error::validation("Version", "must be selected"));
         }
         let id = Uuid::new_v4();
         let settings = self.settings();
-        std::fs::create_dir_all(&settings.servers_dir)?;
-        let dir = unique_dir(&settings.servers_dir, &name);
+        let parent = req.location.clone().unwrap_or_else(|| settings.servers_dir.clone());
+        if req.location.is_some() && !parent.is_dir() {
+            return Err(Error::validation("Location", "folder does not exist"));
+        }
+        std::fs::create_dir_all(&parent)?;
+        let dir = unique_dir(&parent, &name);
         let port = match req.port {
             Some(p) => p,
             None => self.next_free_port(req.kind.default_port()),
@@ -430,7 +510,7 @@ impl Knife {
         self.busy.lock().unwrap().insert(id);
         let me = self.clone();
         tokio::spawn(async move {
-            let result = me.do_create(id, &name, &dir, port, &req, &task).await;
+            let result = me.do_create(id, &name, &dir, port, &req, modpack.as_ref(), &task).await;
             if result.is_err() {
                 // Only remove what Knife itself created.
                 let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -441,21 +521,65 @@ impl Knife {
         Ok((id, task_id))
     }
 
-    async fn do_create(&self, id: ServerId, name: &str, dir: &Path, port: u16, req: &CreateServer, task: &TaskHandle) -> Result<()> {
+    #[allow(clippy::too_many_arguments)]
+    async fn do_create(
+        &self,
+        id: ServerId,
+        name: &str,
+        dir: &Path,
+        port: u16,
+        req: &CreateServer,
+        modpack: Option<&ModpackJob>,
+        task: &TaskHandle,
+    ) -> Result<()> {
         tokio::fs::create_dir_all(dir).await?;
         task.stage("Checking Java");
         let jreq = self.catalog.java_requirement(req.kind, &req.version).await;
-        let java = self.ensure_java(jreq, task).await?;
+        let java = match &req.java {
+            Some(JavaChoice::Custom { path }) => {
+                let p = path.clone();
+                let rt = tokio::task::spawn_blocking(move || java::probe(&p))
+                    .await
+                    .map_err(|e| Error::other(e.to_string()))?
+                    .ok_or_else(|| Error::validation("Java", format!("{} is not a working Java installation", path.display())))?;
+                if !jreq.accepts(rt.major) {
+                    return Err(Error::validation("Java", format!("Java {} cannot run Minecraft {}; it needs Java {}", rt.major, req.version, jreq.min)));
+                }
+                rt
+            }
+            _ => self.ensure_java(jreq, task).await?,
+        };
         task.check()?;
+        // Modpacks name the bare Forge version; Knife's Forge installer wants "<mc>-<forge>".
+        let mut loader = req.loader.clone();
+        if req.kind == ServerKind::Forge {
+            if let Some(l) = loader.as_deref().filter(|l| !l.starts_with(&format!("{}-", req.version))) {
+                let found = self
+                    .catalog
+                    .loader_versions(ServerKind::Forge, &req.version)
+                    .await
+                    .ok()
+                    .and_then(|list| {
+                        list.into_iter()
+                            .map(|v| v.id)
+                            .find(|id| id.strip_prefix(&format!("{}-", req.version)).map(|t| t == l || t.starts_with(&format!("{l}-"))).unwrap_or(false))
+                    });
+                loader = Some(found.unwrap_or_else(|| format!("{}-{l}", req.version)));
+            }
+        }
         let work = self.paths.cache_dir();
         tokio::fs::create_dir_all(&work).await?;
         let outcome = self
             .catalog
             .install(
-                InstallRequest { kind: req.kind, version: &req.version, loader: req.loader.as_deref(), dir, java: &java.path, work_dir: &work },
+                InstallRequest { kind: req.kind, version: &req.version, loader: loader.as_deref(), dir, java: &java.path, work_dir: &work },
                 task,
             )
             .await?;
+        if let Some(job) = modpack {
+            task.check()?;
+            modpack::install(&self.http, &job.path, dir, &job.excluded, task).await?;
+        }
         task.stage("Writing configuration");
         task.set_cancellable(false);
         if req.kind.is_proxy() {
@@ -483,7 +607,12 @@ impl Knife {
             version: req.version.clone(),
             build: outcome.build,
             launch: outcome.launch,
-            jvm: JvmSettings { min_memory_mb: memory.min(1024), max_memory_mb: memory, ..JvmSettings::default() },
+            jvm: JvmSettings {
+                java: req.java.clone().unwrap_or(JavaChoice::Auto),
+                min_memory_mb: memory.min(1024),
+                max_memory_mb: memory,
+                ..JvmSettings::default()
+            },
             server_args: Vec::new(),
             auto_start: false,
             restart_on_crash: true,

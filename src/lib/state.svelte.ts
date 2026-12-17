@@ -37,6 +37,8 @@ class Store {
   selectedId = $state<string | null>(null);
   view = $state<ViewName>("console");
   dialog = $state<DialogName>(null);
+  /** Which tab the create dialog opens on. */
+  createMode = $state<"server" | "modpack">("server");
   eulaFor = $state<string | null>(null);
   toasts = $state<Toast[]>([]);
   /** Bumped when a server's player lists change on disk. */

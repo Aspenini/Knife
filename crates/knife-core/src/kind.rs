@@ -89,6 +89,11 @@ impl ServerKind {
     }
 
     /// Bukkit-API servers that read `plugins/`, `spigot.yml` and friends.
+    /// Mod loaders (as opposed to plugin servers and vanilla).
+    pub fn is_modded(self) -> bool {
+        matches!(self, ServerKind::Fabric | ServerKind::Forge | ServerKind::NeoForge)
+    }
+
     pub fn is_bukkit(self) -> bool {
         matches!(self, ServerKind::Paper | ServerKind::Purpur | ServerKind::Spigot)
     }

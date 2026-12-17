@@ -27,6 +27,14 @@ fn init_logging(dir: &std::path::Path) -> Option<tracing_appender::non_blocking:
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// A `portable` file next to the executable switches Knife to portable mode:
+/// all data (settings, servers, Java, logs) lives in a `data` folder beside it.
+pub fn portable_data_dir() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join("portable").is_file().then(|| dir.join("data"))
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -45,7 +53,10 @@ pub fn run() {
 
     builder
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
+            let data_dir = match portable_data_dir() {
+                Some(dir) => dir,
+                None => app.path().app_data_dir()?,
+            };
             let guard = init_logging(&data_dir.join("logs"));
             // Keep the log writer alive for the app's lifetime.
             app.manage(LogGuard(std::sync::Mutex::new(guard)));

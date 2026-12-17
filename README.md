@@ -14,6 +14,7 @@ Knife is a modern replacement for [Fork](https://github.com/ForkGG/Fork), and it
 - **Files:** a file browser and editor with syntax highlighting for properties, YAML, JSON and TOML. Syntax is checked before saving, changes made by other programs are detected, and deleted files go to the system trash.
 - **Players:** online players, kick, ban/unban (by name or IP), operators, the whitelist and game mode. Changes go through commands while the server runs and straight to the JSON files while it is stopped.
 - **Plugins and mods:** search Modrinth and Hangar for content that matches the server's loader and version. Knife resolves required dependencies, refuses incompatible files, verifies downloads, and supports updates, enable/disable and removal. Local `.jar` files can be added too.
+- **Modpacks:** import a Modrinth `.mrpack` (pick it or drag it onto the window). Knife works out the Minecraft version and loader, installs the right server software, and downloads the pack's server-side files in parallel, verifying each one's hash. Client-only mods are left out. Many packs mark every mod as server-side, so Knife also checks each file (including jars bundled in the pack) against Modrinth's own project data and unticks the ones Modrinth lists as client-only. Files that don't say whether they work on a server are flagged, and you can include or exclude any file before installing. `overrides/` and then `server-overrides/` are applied; `client-overrides/` is skipped. Unsafe paths, links and oversized archives are rejected. A failed or cancelled install leaves nothing behind.
 - **Proxy networks:** attach Knife servers or external addresses to a Velocity/BungeeCord/Waterfall proxy and set the try order. Knife configures modern (Velocity secret) or legacy forwarding on the backends and binds them to localhost. Starting a proxy starts its backends first.
 - **Fork import:** reads Fork's `entities.json` and imports servers in place, carrying over memory, Java path, startup parameters, start-with-Fork and schedules. Fork 2's database is detected, but its servers have to be imported by folder.
 
@@ -50,7 +51,15 @@ npm install
 npm run tauri dev
 ```
 
-### Package
+### Portable build
+
+```sh
+just build
+```
+
+This needs [`just`](https://github.com/casey/just). It writes `target/dist/Knife-<version>-<os>-<arch>/` and a matching `.zip`, ready to ship. On Windows and Linux the folder holds the executable and a `portable` marker, which makes Knife keep its settings, servers, Java and logs in a `data` folder beside it. Delete the marker to use the normal per-user data folder instead. In portable mode the updater is turned off; update by replacing the executable. On macOS the folder holds `Knife.app`, which uses the normal data folder. The Linux build still needs WebKitGTK installed on the system.
+
+### Installers
 
 ```sh
 npm run tauri build
@@ -73,6 +82,10 @@ The end-to-end test downloads real server software and Java. It creates a server
 KNIFE_E2E=1 cargo test -p knife-core --test e2e -- --nocapture
 # pick the software:
 KNIFE_E2E=1 KNIFE_E2E_KIND=fabric KNIFE_E2E_VERSION=1.21.4 cargo test -p knife-core --test e2e -- --nocapture
+# install and boot a real modpack:
+KNIFE_E2E=1 KNIFE_E2E_MRPACK=/path/to/pack.mrpack cargo test -p knife-core --test e2e modpack -- --nocapture
+# optionally exclude files, as you would by unticking them:
+#   KNIFE_E2E_EXCLUDE=mods/a.jar,mods/b.jar
 ```
 
 ## Releases and the updater
@@ -100,6 +113,9 @@ Knife writes its JSON files atomically and moves corrupt files aside instead of 
 - Spigot's own plugin site (SpigotMC/Spiget) isn't a content source because it publishes no checksums and its downloads sit behind bot protection. Install those plugins with **Add file**.
 - Forge and NeoForge behind a proxy need a forwarding mod on the backend. Knife warns about this but doesn't install one.
 - Fork 2 (`ForkApp`) installations are only detected.
+- Quilt modpacks aren't supported, because Knife has no Quilt server type.
+- The Modrinth check only knows about mods published on Modrinth. A client-only mod bundled from elsewhere can still stop a modded server from starting; Knife then names the mod in the crash message so you can disable it in Mods.
+- Modded servers (Fabric, Forge, NeoForge) run on exactly the Java version Mojang ships for their Minecraft release, because many mods refuse newer Java.
 
 ## License
 

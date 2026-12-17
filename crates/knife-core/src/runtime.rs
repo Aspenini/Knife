@@ -188,7 +188,7 @@ impl Knife {
                     list.len()
                 };
                 let inst = me.instance(id);
-                let startup_failure = inst.snapshot().last_exit.and_then(|e| e.diagnosis).map(|d| ["eula", "java_version", "port_in_use", "missing_jar", "memory_reserve"].contains(&d.code.as_str())).unwrap_or(false);
+                let startup_failure = inst.snapshot().last_exit.and_then(|e| e.diagnosis).map(|d| ["eula", "java_version", "port_in_use", "missing_jar", "memory_reserve", "client_mod", "mod_conflict"].contains(&d.code.as_str())).unwrap_or(false);
                 if startup_failure {
                     inst.system_line("Not restarting automatically: fix the problem above first.");
                     return;

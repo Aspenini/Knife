@@ -298,11 +298,16 @@ impl Instance {
             let mut pending: Vec<ConsoleLine> = Vec::new();
             let mut tick = tokio::time::interval(Duration::from_millis(50));
             let mut streams_open = true;
+            // Set when the server says it failed to start; some loaders leave the
+            // JVM running afterwards, so it is stopped if it has not exited by then.
+            let mut failed_deadline: Option<tokio::time::Instant> = None;
             let exit_status = loop {
                 tokio::select! {
                     line = line_rx.recv(), if streams_open => match line {
                         Some(text) => {
-                            me.handle_line(&text);
+                            if me.handle_line(&text) && failed_deadline.is_none() {
+                                failed_deadline = Some(tokio::time::Instant::now() + Duration::from_secs(15));
+                            }
                             let l = me.console.lock().unwrap().push(text, false);
                             pending.push(l);
                             if pending.len() >= 500 {
@@ -325,6 +330,11 @@ impl Instance {
                         None => {}
                     },
                     status = child.wait() => break status,
+                    _ = async { tokio::time::sleep_until(failed_deadline.unwrap()).await }, if failed_deadline.is_some() => {
+                        failed_deadline = None;
+                        me.system_line("The server failed to start but did not exit; stopping it");
+                        let _ = child.start_kill();
+                    }
                     _ = tick.tick() => {
                         if !pending.is_empty() {
                             me.bus.emit(Event::Console { id: me.id, lines: std::mem::take(&mut pending) });
@@ -378,9 +388,14 @@ impl Instance {
         Ok(exit_rx)
     }
 
-    fn handle_line(&self, raw: &str) {
+    /// Track readiness and players from a console line. Returns `true` when the
+    /// server reports a startup failure.
+    fn handle_line(&self, raw: &str) -> bool {
         let plain = console::strip_ansi(raw);
-        let Some(ev) = console::parse_line(&plain) else { return };
+        let Some(ev) = console::parse_line(&plain) else { return false };
+        if ev == LineEvent::StartupFailed {
+            return self.status() == Status::Starting;
+        }
         let changed = {
             let mut s = self.state.lock().unwrap();
             match ev {
@@ -415,6 +430,7 @@ impl Instance {
             }
             self.emit_runtime();
         }
+        false
     }
 
     /// Send a console command to the server.

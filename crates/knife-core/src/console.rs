@@ -15,6 +15,8 @@ static VELOCITY_JOIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]: \[conn
 static VELOCITY_LEAVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]: \[connected player\] ([A-Za-z0-9_.*]{1,17}) \([^)]*\) has disconnected").unwrap());
 static BUNGEE_JOIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]: \[([A-Za-z0-9_.*]{1,17})\] <-> ServerConnector \[[^\]]*\] has connected").unwrap());
 static BUNGEE_LEAVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]: \[([A-Za-z0-9_.*]{1,17})\] disconnected with").unwrap());
+static MOD_FAILED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:Failure message:\s*)?(.+?) \([a-z0-9_.-]+\) has failed to load correctly").unwrap());
+static MOD_JAVA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"requires javaVersion (\d+)").unwrap());
 static CLASS_VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"class file version (\d+)(?:\.\d+)?\)").unwrap());
 
 pub fn strip_ansi(s: &str) -> String {
@@ -24,11 +26,16 @@ pub fn strip_ansi(s: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LineEvent {
     Started,
+    /// The server reported that it could not start (it may not exit by itself).
+    StartupFailed,
     Joined(String),
     Left(String),
 }
 
 pub fn parse_line(plain: &str) -> Option<LineEvent> {
+    if plain.contains("Failed to start the minecraft server") && !plain.contains("<") {
+        return Some(LineEvent::StartupFailed);
+    }
     if DONE.is_match(plain) && !plain.contains("<") || BUNGEE_LISTENING.is_match(plain) {
         return Some(LineEvent::Started);
     }
@@ -69,6 +76,32 @@ pub fn diagnose(lines: &[String], exit_code: Option<i32>) -> Diagnosis {
                 format!("Open Settings, then Java, and choose Automatic or a Java {java} runtime."),
             );
         }
+    }
+    if let Some(cap) = text.iter().find_map(|l| MOD_JAVA.captures(l)) {
+        let java = &cap[1];
+        return d(
+            "java_version",
+            &format!("A mod needs Java {java}"),
+            format!("Open Settings, then Java & memory, and choose Automatic or a Java {java} runtime."),
+        );
+    }
+    if has("for invalid dist DEDICATED_SERVER") || has("Environment type CLIENT is not supported") {
+        let name = text.iter().find_map(|l| MOD_FAILED.captures(l)).map(|c| c[1].trim().to_string());
+        return d(
+            "client_mod",
+            &match &name {
+                Some(n) => format!("{n} is a client-only mod"),
+                None => "A client-only mod is installed".to_string(),
+            },
+            "Client-only mods cannot run on a server. Disable or remove it in Mods, then start again.",
+        );
+    }
+    if let Some(cap) = text.iter().find_map(|l| MOD_FAILED.captures(l)) {
+        return d(
+            "mod_conflict",
+            &format!("{} failed to load", cap[1].trim()),
+            "Check the console for the cause, then update, disable or remove the mod in Mods.",
+        );
     }
     if has("UnsupportedClassVersionError") || has("Unsupported Java detected") || has("requires running the server with Java") {
         return d("java_version", "The selected Java version is not supported", "Open Settings, then Java, and choose Automatic so Knife picks a compatible runtime.");
@@ -112,6 +145,25 @@ mod tests {
         assert_eq!(parse_line("[12:00:01] [Server thread/INFO]: Done (3.456s)! For help, type \"help\""), Some(LineEvent::Started));
         assert_eq!(parse_line("[12:00:01 INFO]: Done (12,3s)! For help, type \"help\""), Some(LineEvent::Started));
         assert_eq!(parse_line("[12:00:01 INFO]: Done (1.23s)!"), Some(LineEvent::Started));
+        let neo = vec![
+            "\t- Cobblemon (cobblemon) is missing a feature it requires to run".to_string(),
+            "\t  It requires javaVersion 21 or above, and below 21.999999 but 25.0.4.1 is available".to_string(),
+        ];
+        assert_eq!(parse_line("[20:12:08] [main/ERROR] [net.minecraft.server.Main/FATAL]: Failed to start the minecraft server"), Some(LineEvent::StartupFailed));
+        let forge = vec![
+            "\tCIT Resewn (citresewn) has failed to load correctly".to_string(),
+            "java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER".to_string(),
+        ];
+        let d = diagnose(&forge, Some(1));
+        assert_eq!(d.code, "client_mod");
+        assert!(d.title.contains("CIT Resewn"));
+        let d = diagnose(&forge[..1], Some(1));
+        assert_eq!(d.code, "mod_conflict");
+        let d = diagnose(&["\tFailure message: CIT Resewn (citresewn) has failed to load correctly".to_string()], Some(1));
+        assert_eq!(d.title, "CIT Resewn failed to load");
+        let d = diagnose(&neo, Some(0));
+        assert_eq!(d.code, "java_version");
+        assert!(d.title.contains("Java 21"));
         assert_eq!(parse_line("[12:00:00] [Server thread/INFO]: Steve joined the game"), Some(LineEvent::Joined("Steve".into())));
         assert_eq!(parse_line("[12:00:00 INFO]: Alex_2 left the game"), Some(LineEvent::Left("Alex_2".into())));
         // Chat cannot spoof join messages.

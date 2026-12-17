@@ -403,4 +403,42 @@ export interface AppInfo {
   dataDir: string;
   logDir: string;
   totalMemory: number;
+  portable: boolean;
+}
+
+export type ServerSupport = "required" | "optional" | "unsupported" | "unknown";
+
+export interface PackFile {
+  path: string;
+  size: number;
+  server: ServerSupport;
+  included: boolean;
+  problem: string | null;
+  untrustedHosts: string[];
+  sha1: string | null;
+  title: string | null;
+  clientOnlyOnModrinth: boolean;
+  bundled: boolean;
+}
+
+export interface OverrideSummary {
+  files: number;
+  bytes: number;
+  jars: number;
+}
+
+export interface ModpackPreview {
+  path: string;
+  name: string;
+  versionId: string;
+  summary: string | null;
+  minecraft: string;
+  kind: ServerKind;
+  loader: string | null;
+  files: PackFile[];
+  overrides: OverrideSummary;
+  serverOverrides: OverrideSummary;
+  clientOverrideFiles: number;
+  warnings: string[];
+  javaRequirement: JavaRequirement;
 }

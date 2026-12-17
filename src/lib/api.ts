@@ -42,7 +42,20 @@ export const api = {
     memoryMb: number;
     port: number | null;
     acceptEula: boolean;
+    java?: T.JavaChoice | null;
+    location?: string | null;
   }) => call<[string, string]>("create_server", { request }),
+  inspectModpack: (path: string) => call<T.ModpackPreview>("inspect_modpack", { path }),
+  createFromModpack: (request: {
+    path: string;
+    name: string;
+    memoryMb: number;
+    port: number | null;
+    acceptEula: boolean;
+    java: T.JavaChoice | null;
+    location: string | null;
+    excluded: string[];
+  }) => call<[string, string]>("create_from_modpack", { request }),
   detectDirectory: (path: string) => call<T.Detected>("detect_directory", { path }),
   importServer: (request: {
     path: string;

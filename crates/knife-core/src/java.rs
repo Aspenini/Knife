@@ -69,6 +69,10 @@ pub fn requirement_for(kind: ServerKind, min: u32) -> JavaRequirement {
     let max = match min {
         0..=8 => Some(8),
         9..=16 => Some(17),
+        // Mods often cap the Java version they run on (NeoForge enforces it), so
+        // modded servers get exactly the Java Mojang ships for that release, like
+        // the official launcher does.
+        _ if kind.is_modded() => Some(min),
         _ => None,
     };
     JavaRequirement { min, max }
@@ -383,6 +387,9 @@ mod tests {
         assert_eq!(select(&all, requirement_for(ServerKind::Paper, 8)).unwrap().major, 8);
         assert_eq!(select(&[rt(25)], requirement_for(ServerKind::Paper, 21)).unwrap().major, 25);
         assert!(select(&[rt(25)], requirement_for(ServerKind::Forge, 8)).is_none());
+        // Modded servers get exactly the Java Mojang ships, since mods cap it.
+        assert!(select(&[rt(25)], requirement_for(ServerKind::NeoForge, 21)).is_none());
+        assert_eq!(select(&[rt(21), rt(25)], requirement_for(ServerKind::Fabric, 21)).unwrap().major, 21);
         assert_eq!(fallback_java_for_minecraft("1.12.2"), 8);
         assert_eq!(fallback_java_for_minecraft("26.4"), 25);
     }

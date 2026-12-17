@@ -92,6 +92,8 @@ async fn create_configure_run_shutdown() {
             memory_mb: Some(1536),
             port: Some(port),
             accept_eula: false,
+            java: None,
+            location: None,
         })
         .unwrap();
     wait_task(&knife, task, Duration::from_secs(900)).await;
@@ -189,4 +191,75 @@ async fn create_configure_run_shutdown() {
 
     knife.delete_server(id, true).unwrap();
     assert!(knife.server(id).is_err());
+}
+
+/// Install a real Modrinth modpack and boot it:
+///
+/// ```sh
+/// KNIFE_E2E=1 KNIFE_E2E_MRPACK=/path/to/pack.mrpack cargo test -p knife-core --test e2e modpack -- --nocapture
+/// ```
+///
+/// `KNIFE_E2E_EXCLUDE=mods/a.jar,mods/b.jar` excludes files, like unticking them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn modpack_install_and_run() {
+    let Ok(pack) = std::env::var("KNIFE_E2E_MRPACK") else {
+        eprintln!("skipped: set KNIFE_E2E=1 and KNIFE_E2E_MRPACK=<file.mrpack>");
+        return;
+    };
+    if !enabled() {
+        eprintln!("skipped: set KNIFE_E2E=1 to run the end-to-end test");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::env::var("KNIFE_E2E_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| temp.path().to_path_buf());
+    let knife = Knife::open(&root).unwrap();
+    knife.start_background();
+
+    let preview = knife.inspect_modpack(pack.clone().into()).await.unwrap();
+    let info = &preview.info;
+    let included = info.files.iter().filter(|f| f.included).count();
+    let client_only: Vec<&str> = info.files.iter().filter(|f| !f.included).map(|f| f.path.as_str()).collect();
+    eprintln!(
+        "{} {}: {:?} {} loader {:?}, {} files ({} for the server), {} overrides, {} server overrides; warnings {:?}",
+        info.name, info.version_id, info.kind, info.minecraft, info.loader, info.files.len(), included,
+        info.overrides.files, info.server_overrides.files, info.warnings
+    );
+    eprintln!("left out: {client_only:?}");
+
+    let port = knife.next_free_port(25800);
+    let extra_excluded: Vec<String> =
+        std::env::var("KNIFE_E2E_EXCLUDE").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
+    let (id, task) = knife
+        .create_from_modpack(knife_core::CreateFromModpack {
+            path: pack.into(),
+            name: "Modpack E2E".into(),
+            memory_mb: Some(4096),
+            port: Some(port),
+            accept_eula: true,
+            java: None,
+            location: None,
+            // What the review screen leaves unticked by default.
+            // plus anything listed in KNIFE_E2E_EXCLUDE (comma separated), as a user would untick.
+            excluded: client_only.iter().map(|p| p.to_string()).chain(extra_excluded.iter().cloned()).collect(),
+        })
+        .unwrap();
+    wait_task(&knife, task, Duration::from_secs(1800)).await;
+    let cfg = knife.server(id).unwrap();
+    for path in &client_only {
+        assert!(!cfg.path.join(path).exists(), "excluded file {path} was installed");
+    }
+    for f in info.files.iter().filter(|f| f.included && !client_only.iter().any(|p| *p == f.path) && !extra_excluded.contains(&f.path)) {
+        assert!(cfg.path.join(&f.path).is_file(), "{} is missing", f.path);
+    }
+    assert!(!cfg.path.join("client-overrides").exists());
+    let props = knife.properties(id).unwrap();
+    assert_eq!(props.values.get("server-port").map(String::as_str), Some(port.to_string().as_str()));
+
+    knife.start(id).await.unwrap();
+    let status = wait_status(&knife, id, &[Status::Running], Duration::from_secs(900)).await;
+    eprintln!("modpack server is {status:?}");
+    knife.stop(id).unwrap();
+    wait_status(&knife, id, &[Status::Stopped], Duration::from_secs(180)).await;
+    assert!(!knife.runtime(id).last_exit.unwrap().forced);
+    knife.delete_server(id, true).unwrap();
 }

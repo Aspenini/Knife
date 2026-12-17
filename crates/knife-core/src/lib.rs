@@ -17,6 +17,7 @@ pub mod java;
 pub mod kind;
 mod manager;
 pub mod model;
+pub mod modpack;
 pub mod ping;
 pub mod players;
 pub mod process;

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Plus, FolderInput } from "@lucide/svelte";
+  import { Plus, FolderInput, Package } from "@lucide/svelte";
   import { check } from "@tauri-apps/plugin-updater";
   import { app } from "./lib/state.svelte";
   import { errorText } from "./lib/api";
@@ -29,7 +29,7 @@
     app
       .init()
       .then(() => {
-        if (app.settings?.checkForUpdates && !import.meta.env.DEV) {
+        if (app.settings?.checkForUpdates && !app.info?.portable && !import.meta.env.DEV) {
           check()
             .then((u) => u && app.toast("info", `Knife ${u.version} is available`, "Install it from Settings → About."))
             .catch(() => {});
@@ -87,7 +87,8 @@
               <div class="mt-1 text-[12.5px] text-fg-3">Create a server or bring in one you already have.</div>
             </div>
             <div class="flex gap-2">
-              <Button variant="primary" onclick={() => (app.dialog = "create")}><Plus /> New server</Button>
+              <Button variant="primary" onclick={() => ((app.createMode = "server"), (app.dialog = "create"))}><Plus /> New server</Button>
+              <Button onclick={() => ((app.createMode = "modpack"), (app.dialog = "create"))}><Package /> Import modpack</Button>
               <Button onclick={() => (app.dialog = "import")}><FolderInput /> Import</Button>
             </div>
           </div>

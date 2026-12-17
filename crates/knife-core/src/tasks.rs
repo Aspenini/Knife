@@ -133,6 +133,14 @@ impl TaskHandle {
         TaskManager::default().create("", None)
     }
 
+    /// A handle that reports nowhere but is cancelled together with this task.
+    /// Used for work running in parallel under one task (e.g. concurrent downloads).
+    pub fn quiet_child(&self) -> Self {
+        let mut h = Self::detached();
+        h.token = self.token.child_token();
+        h
+    }
+
     pub fn token(&self) -> &CancellationToken {
         &self.token
     }

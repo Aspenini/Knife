@@ -33,6 +33,8 @@ pub struct AppInfo {
     data_dir: PathBuf,
     log_dir: PathBuf,
     total_memory: u64,
+    /// Running from a portable folder; the installer-based updater does not apply.
+    portable: bool,
 }
 
 #[tauri::command]
@@ -44,6 +46,7 @@ async fn app_info(s: State<'_, AppState>) -> R<AppInfo> {
         log_dir: root.join("logs"),
         data_dir: root,
         total_memory: knife_core::total_memory(),
+        portable: crate::portable_data_dir().is_some(),
     })
 }
 
@@ -102,6 +105,17 @@ async fn list_servers(s: State<'_, AppState>) -> R<Vec<ServerConfig>> {
 #[tauri::command]
 async fn create_server(s: State<'_, AppState>, request: CreateServer) -> R<(ServerId, Uuid)> {
     s.knife.create_server(request)
+}
+
+#[tauri::command]
+async fn inspect_modpack(s: State<'_, AppState>, path: PathBuf) -> R<ModpackPreview> {
+    s.knife.inspect_modpack(path).await
+}
+
+#[tauri::command]
+async fn create_from_modpack(s: State<'_, AppState>, request: CreateFromModpack) -> R<(ServerId, Uuid)> {
+    let k = s.knife.clone();
+    blocking(move || k.create_from_modpack(request)).await
 }
 
 #[tauri::command]
@@ -481,6 +495,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         suggest_port,
         list_servers,
         create_server,
+        inspect_modpack,
+        create_from_modpack,
         detect_directory,
         import_server,
         fork_installation,
