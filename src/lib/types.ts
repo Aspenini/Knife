@@ -1,0 +1,406 @@
+// Types mirroring knife-core's serialized structures.
+
+export type ServerKind =
+  | "vanilla"
+  | "paper"
+  | "purpur"
+  | "spigot"
+  | "fabric"
+  | "forge"
+  | "neoforge"
+  | "velocity"
+  | "waterfall"
+  | "bungeecord";
+
+export type ContentKind = "plugins" | "mods";
+
+export interface KindInfo {
+  kind: ServerKind;
+  name: string;
+  description: string;
+  proxy: boolean;
+  content: ContentKind | null;
+  hasLoaderVersions: boolean;
+  legacy: boolean;
+}
+
+export type LaunchTarget = { type: "jar"; file: string } | { type: "argsFile"; file: string };
+export type JavaChoice = { mode: "auto" } | { mode: "custom"; path: string };
+export type ScheduledAction = "start" | "stop" | "restart";
+
+export interface ScheduleEntry {
+  id: string;
+  enabled: boolean;
+  action: ScheduledAction;
+  hour: number;
+  minute: number;
+}
+
+export interface JvmSettings {
+  java: JavaChoice;
+  minMemoryMb: number;
+  maxMemoryMb: number;
+  extraArgs: string[];
+  optimizedFlags: boolean;
+}
+
+export type ForwardingMode = "none" | "legacy" | "modern";
+
+export interface NetworkMember {
+  name: string;
+  serverId: string | null;
+  address: string | null;
+}
+
+export interface NetworkSettings {
+  members: NetworkMember[];
+  forwarding: ForwardingMode;
+  manageBackends: boolean;
+}
+
+export interface ServerConfig {
+  id: string;
+  name: string;
+  path: string;
+  kind: ServerKind;
+  version: string;
+  build: string | null;
+  launch: LaunchTarget;
+  jvm: JvmSettings;
+  serverArgs: string[];
+  autoStart: boolean;
+  restartOnCrash: boolean;
+  schedule: ScheduleEntry[];
+  network: NetworkSettings | null;
+  javaMajor: number | null;
+  createdAt: string;
+  imported: boolean;
+  order: number;
+}
+
+export type Theme = "system" | "dark" | "light";
+
+export interface AppSettings {
+  theme: Theme;
+  serversDir: string;
+  defaultMemoryMb: number;
+  consoleHistory: number;
+  stopTimeoutSecs: number;
+  autoDownloadJava: boolean;
+  checkForUpdates: boolean;
+  showSnapshots: boolean;
+}
+
+export type Status = "stopped" | "starting" | "running" | "stopping" | "crashed";
+
+export interface Diagnosis {
+  code: string;
+  title: string;
+  hint: string;
+}
+
+export interface ExitInfo {
+  code: number | null;
+  at: string;
+  diagnosis: Diagnosis | null;
+  forced: boolean;
+}
+
+export interface RuntimeSnapshot {
+  id: string;
+  status: Status;
+  pid: number | null;
+  startedAt: string | null;
+  readyAt: string | null;
+  players: string[];
+  playerCount: number | null;
+  maxPlayers: number | null;
+  lastExit: ExitInfo | null;
+  java: string | null;
+}
+
+export interface ConsoleLine {
+  seq: number;
+  text: string;
+  system: boolean;
+}
+
+export interface ServerStats {
+  id: string;
+  cpu: number;
+  memoryBytes: number;
+}
+
+export interface ErrorInfo {
+  code: string;
+  message: string;
+  hint: string | null;
+}
+
+export type TaskState = "running" | "completed" | "failed" | "cancelled";
+
+export interface TaskSnapshot {
+  id: string;
+  title: string;
+  serverId: string | null;
+  state: TaskState;
+  stage: string;
+  progress: number | null;
+  bytesDone: number;
+  bytesTotal: number | null;
+  error: ErrorInfo | null;
+  cancellable: boolean;
+}
+
+export type KnifeEvent =
+  | { type: "console"; id: string; lines: ConsoleLine[] }
+  | { type: "consoleCleared"; id: string }
+  | ({ type: "runtime" } & RuntimeSnapshot)
+  | { type: "stats"; stats: ServerStats[] }
+  | ({ type: "task" } & TaskSnapshot)
+  | ({ type: "serverUpdated" } & ServerConfig)
+  | { type: "serverRemoved"; id: string }
+  | { type: "playersChanged"; id: string };
+
+export interface GameVersion {
+  id: string;
+  stable: boolean;
+}
+
+export interface LoaderVersion {
+  id: string;
+  stable: boolean;
+  recommended: boolean;
+}
+
+export interface JavaRuntime {
+  path: string;
+  major: number;
+  version: string;
+  vendor: string | null;
+  managed: boolean;
+}
+
+export interface JavaRequirement {
+  min: number;
+  max: number | null;
+}
+
+export interface Overview {
+  id: string;
+  port: number | null;
+  address: string;
+  diskBytes: number;
+  eulaAccepted: boolean;
+  java: JavaRuntime | null;
+  javaRequirement: JavaRequirement | null;
+  hasIcon: boolean;
+}
+
+export type FieldType =
+  | { type: "bool" }
+  | { type: "int"; min: number; max: number }
+  | { type: "text"; maxLen: number | null }
+  | { type: "secret" }
+  | { type: "choice"; options: { value: string; label: string }[]; allowCustom: boolean };
+
+export type Field = FieldType & {
+  key: string;
+  label: string;
+  section: "general" | "world" | "players" | "network" | "resourcePack";
+  default: string;
+  help: string | null;
+};
+
+export interface PropertiesView {
+  exists: boolean;
+  values: Record<string, string>;
+  fields: Field[];
+  secretKeys: string[];
+}
+
+export interface GameRuleItem {
+  name: string;
+  label: string;
+  value: string;
+  boolean: boolean;
+}
+
+export interface GameRulesView {
+  available: boolean;
+  running: boolean;
+  world: string;
+  rules: GameRuleItem[];
+}
+
+export interface ListEntry {
+  uuid: string | null;
+  name: string | null;
+  ip: string | null;
+  level: number | null;
+  reason: string | null;
+  created: string | null;
+  expires: string | null;
+  source: string | null;
+}
+
+export interface PlayersView {
+  online: string[];
+  ops: ListEntry[];
+  whitelist: ListEntry[];
+  banned: ListEntry[];
+  bannedIps: ListEntry[];
+  known: { name: string; uuid: string }[];
+  onlineMode: boolean;
+  whitelistEnabled: boolean;
+  running: boolean;
+}
+
+export type ListKind = "ops" | "whitelist" | "bannedPlayers" | "bannedIps";
+
+export type Provider = "modrinth" | "hangar";
+export type SearchSort = "relevance" | "downloads" | "updated";
+
+export interface JarMeta {
+  id: string | null;
+  name: string | null;
+  version: string | null;
+  authors: string[];
+  description: string | null;
+  platform: string | null;
+}
+
+export interface SourceRef {
+  provider: Provider;
+  projectId: string;
+  versionId: string;
+  versionNumber: string;
+  title: string;
+  iconUrl: string | null;
+}
+
+export interface InstalledItem {
+  key: string;
+  path: string;
+  enabled: boolean;
+  size: number;
+  meta: JarMeta;
+  source: SourceRef | null;
+}
+
+export interface ProjectHit {
+  provider: Provider;
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  iconUrl: string | null;
+  downloads: number;
+  updated: string | null;
+  url: string;
+}
+
+export interface SearchPage {
+  hits: ProjectHit[];
+  total: number;
+}
+
+export interface ContentVersion {
+  provider: Provider;
+  projectId: string;
+  id: string;
+  name: string;
+  versionNumber: string;
+  gameVersions: string[];
+  loaders: string[];
+  channel: string;
+  published: string;
+  file: { url: string; filename: string; size: number; checksum: { algorithm: string; value: string } | null };
+  sha1: string | null;
+  dependencies: {
+    projectId: string | null;
+    versionId: string | null;
+    name: string | null;
+    kind: "required" | "optional" | "incompatible";
+    externalUrl: string | null;
+  }[];
+}
+
+export interface InstallPlan {
+  id: string;
+  serverId: string;
+  items: { title: string; iconUrl: string | null; version: ContentVersion; requested: boolean; replaces: string | null }[];
+  problems: string[];
+  notes: string[];
+}
+
+export interface UpdateInfo {
+  key: string;
+  title: string;
+  current: string | null;
+  latest: ContentVersion;
+  iconUrl: string | null;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+  modified: string | null;
+}
+
+export interface TextFile {
+  content: string;
+  modified: string | null;
+}
+
+export interface Detected {
+  path: string;
+  name: string;
+  kind: ServerKind | null;
+  version: string | null;
+  build: string | null;
+  launch: LaunchTarget | null;
+  port: number | null;
+  looksLikeServer: boolean;
+}
+
+export interface ForkEntry {
+  name: string;
+  path: string;
+  exists: boolean;
+  kind: ServerKind | null;
+  version: string | null;
+  maxRamMb: number | null;
+  javaPath: string | null;
+  startupParameters: string | null;
+  startWithFork: boolean;
+  schedule: ScheduleEntry[];
+  isNetwork: boolean;
+}
+
+export interface NetworkMemberView {
+  name: string;
+  serverId: string | null;
+  address: string;
+  serverName: string | null;
+  kind: ServerKind | null;
+}
+
+export interface NetworkView {
+  settings: NetworkSettings;
+  members: NetworkMemberView[];
+  external: { name: string; address: string }[];
+  port: number | null;
+  hasSecret: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  platform: string;
+  dataDir: string;
+  logDir: string;
+  totalMemory: number;
+}
