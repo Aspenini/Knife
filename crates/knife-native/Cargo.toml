@@ -1,0 +1,19 @@
+[package]
+name = "knife-native"
+description = "Experimental native frontend for Knife, built with Rune"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+knife-core = { path = "../knife-core" }
+# Rune is pre-release and only supported as a pinned git revision of `dev`.
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0929cf01c5f910e68aff025c488c9bd97d1fe1a" }
+tokio = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

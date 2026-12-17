@@ -113,6 +113,20 @@ Code signing for Windows (Authenticode) and macOS (Developer ID plus notarizatio
 
 The bundle identifier is `app.knife.manager`. Changing it after release moves the app's data folder.
 
+## Experimental native frontend
+
+`crates/knife-native` is an experiment towards replacing the Tauri frontend with a native one built on [Rune](https://github.com/anomalyco/rune), a GPU-rendered Rust UI (pre-release, used as a pinned git revision). It calls `knife-core` directly in the same process, with no IPC or web view. So far it has the server list, start/stop/restart/force stop, live stats, running tasks, and the console with command input. Everything else is still Tauri-only.
+
+```sh
+cargo run -p knife-native
+# headless screenshot with demo data:
+cargo run -p knife-native -- --snap target/knife-native.png --scene demo --theme dark
+# tests, including one that drives a real Vanilla server through the UI:
+KNIFE_E2E=1 cargo test -p knife-native
+```
+
+It uses the same data folder as the Tauri app (or `KNIFE_DATA_DIR`). Don't run both at once.
+
 ## Where things live
 
 | | Windows | macOS | Linux |
