@@ -13,7 +13,7 @@ import type {
   Theme,
 } from "./types";
 
-export type ViewName = "console" | "settings" | "players" | "content" | "files" | "network";
+export type ViewName = "console" | "settings" | "players" | "content" | "worlds" | "backups" | "files" | "network";
 export type DialogName = "create" | "import" | "appSettings" | "quit" | null;
 
 export interface Toast {
@@ -169,6 +169,7 @@ class Store {
     const s = this.servers.find((x) => x.id === id);
     if (s && this.view === "network" && !this.kindInfo(s.kind)?.proxy) this.view = "console";
     if (s && this.view === "content" && !this.kindInfo(s.kind)?.content) this.view = "console";
+    if (s && this.view === "worlds" && this.kindInfo(s.kind)?.proxy) this.view = "console";
   }
 
   applyTheme(theme: Theme) {

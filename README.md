@@ -8,9 +8,11 @@ Knife is a modern replacement for [Fork](https://github.com/ForkGG/Fork), and it
 
 - **Server software:** Vanilla, Paper, Purpur, Spigot (built with BuildTools), Fabric, Forge and NeoForge, plus the Velocity, Waterfall and BungeeCord proxies. Downloads come from each project's official API and are checked against the published SHA-1, SHA-256 or MD5 when one exists.
 - **Java:** finds installed runtimes, picks one that suits the Minecraft version, and downloads Eclipse Temurin when nothing suitable is installed.
-- **Lifecycle:** create, import, duplicate, rename, reorder and delete servers, and run several at once. Start, graceful stop, restart and force stop. Restart after a crash (capped, and never for startup failures), start with Knife, and daily start/stop/restart schedules with in-game warnings.
+- **Lifecycle:** create, import, duplicate, rename, reorder and delete servers, and run several at once. Start, graceful stop, restart and force stop. Restart after a crash (capped, and never for startup failures), start with Knife, and daily start/stop/restart/backup schedules with in-game warnings.
 - **Console:** live output with ANSI colours, command history, search (Ctrl+F) and quick commands. Shows uptime, CPU, memory and player count. When a server fails to start or crashes, Knife explains why (EULA, wrong Java, port in use, out of memory, locked world, broken mod) and suggests a fix.
-- **Configuration:** graphical editors for `server.properties` (general, world, players, network, resource pack), game rules (live through commands, offline through `level.dat`), server icon, memory and JVM options. Edits keep comments, ordering and any keys Knife doesn't know about.
+- **Worlds:** keep several worlds per server and choose which one it loads. A new world gets its own seed, world type, structures, hardcore and flat-world settings, applied when the server first generates it. Generated worlds show the settings they were created with (read from the world itself, seed included), plus version, difficulty, spawn, dimensions and size. Each world has its own game rules, changed live through commands for the loaded world and in the world's files for the others. Worlds can be imported from a folder or a `.zip` (a singleplayer save or a backup), renamed (with Bukkit's `_nether`/`_the_end` folders) and moved to the trash.
+- **Backups:** back up the whole server or chosen worlds as `.zip` files, also while it runs (saving pauses until the copy is done). Restore replaces the files only once the backup has been fully extracted, rolls back if anything fails, and by default backs up the current state first. Backups can be scheduled, and the oldest automatic ones are pruned; backups you make yourself are never deleted. Each zip carries a `knife-backup.json` describing it.
+- **Configuration:** graphical editors for `server.properties` (general, world, players, network, resource pack), server icon, memory and JVM options. Edits keep comments, ordering and any keys Knife doesn't know about.
 - **Files:** a file browser and editor with syntax highlighting for properties, YAML, JSON and TOML. Syntax is checked before saving, changes made by other programs are detected, and deleted files go to the system trash.
 - **Players:** online players, kick, ban/unban (by name or IP), operators, the whitelist and game mode. Changes go through commands while the server runs and straight to the JSON files while it is stopped.
 - **Plugins and mods:** search Modrinth and Hangar for content that matches the server's loader and version. Knife resolves required dependencies, refuses incompatible files, verifies downloads, and supports updates, enable/disable and removal. Local `.jar` files can be added too.
@@ -18,13 +20,13 @@ Knife is a modern replacement for [Fork](https://github.com/ForkGG/Fork), and it
 - **Proxy networks:** attach Knife servers or external addresses to a Velocity/BungeeCord/Waterfall proxy and set the try order. Knife configures modern (Velocity secret) or legacy forwarding on the backends and binds them to localhost. Starting a proxy starts its backends first.
 - **Fork import:** reads Fork's `entities.json` and imports servers in place, carrying over memory, Java path, startup parameters, start-with-Fork and schedules. Fork 2's database is detected, but its servers have to be imported by folder.
 
-Everything runs locally. There are no accounts and no Knife servers. The only network traffic goes to the official download APIs, Mojang (player UUID lookups), Modrinth/Hangar (content) and, if you configure one, your update endpoint.
+Everything runs locally. There are no accounts and no Knife servers. The only network traffic goes to the official download APIs, Mojang (player UUID lookups), Modrinth/Hangar (content) and GitHub (checking for a new Knife release, which you can turn off in Settings).
 
 ## Layout
 
 ```
 crates/knife-core   Library with all server management (no Tauri dependency)
-src-tauri           Tauri 2 shell: commands, events, window, updater
+src-tauri           Tauri 2 shell: commands, events, window
 src                 Svelte 5 + TypeScript UI (Tailwind CSS, Bits UI, xterm.js, CodeMirror)
 ```
 
@@ -57,7 +59,7 @@ npm run tauri dev
 just build
 ```
 
-This needs [`just`](https://github.com/casey/just). It writes `target/dist/Knife-<version>-<os>-<arch>/` and a matching `.zip`, ready to ship. On Windows and Linux the folder holds the executable and a `portable` marker, which makes Knife keep its settings, servers, Java and logs in a `data` folder beside it. Delete the marker to use the normal per-user data folder instead. In portable mode the updater is turned off; update by replacing the executable. On macOS the folder holds `Knife.app`, which uses the normal data folder. The Linux build still needs WebKitGTK installed on the system.
+This needs [`just`](https://github.com/casey/just). It writes `target/dist/Knife-<version>-<os>-<arch>/` and a matching `.zip`, ready to ship. On Windows and Linux the folder holds the executable and a `portable` marker, which makes Knife keep its settings, servers, Java and logs in a `data` folder beside it. Delete the marker to use the normal per-user data folder instead. To update a portable copy, copy the new zip's files over the folder; the `data` folder is kept. On macOS the folder holds `Knife.app`, which uses the normal data folder. The Linux build still needs WebKitGTK installed on the system.
 
 ### Installers
 
@@ -65,7 +67,7 @@ This needs [`just`](https://github.com/casey/just). It writes `target/dist/Knife
 npm run tauri build
 ```
 
-Installers end up in `target/release/bundle/`: NSIS and MSI on Windows, `.app` and `.dmg` on macOS, AppImage, `.deb` and `.rpm` on Linux. Each platform has to be built on that platform (or in CI, see `.github/workflows/build.yml`).
+Installers end up in `target/release/bundle/`: NSIS and MSI on Windows, `.app` and `.dmg` on macOS, AppImage, `.deb` and `.rpm` on Linux. Each platform has to be built on that platform.
 
 > `cargo check` or `cargo build` on `src-tauri` alone needs a `dist/` folder. Run `npm run build` once first.
 
@@ -82,19 +84,32 @@ The end-to-end test downloads real server software and Java. It creates a server
 KNIFE_E2E=1 cargo test -p knife-core --test e2e -- --nocapture
 # pick the software:
 KNIFE_E2E=1 KNIFE_E2E_KIND=fabric KNIFE_E2E_VERSION=1.21.4 cargo test -p knife-core --test e2e -- --nocapture
+# a proxy network (Velocity by default; KNIFE_E2E_PROXY=bungeecord or waterfall),
+# with a player logging in through the proxy to a Paper backend:
+KNIFE_E2E=1 cargo test -p knife-core --test e2e_network -- --nocapture
+# several worlds and backups on one server (Paper by default; KNIFE_E2E_KIND to change):
+KNIFE_E2E=1 cargo test -p knife-core --test e2e_worlds -- --nocapture
+# install a popular Hangar plugin on Paper and check that it loads:
+KNIFE_E2E=1 cargo test -p knife-core --test e2e_content -- --nocapture
 # install and boot a real modpack:
 KNIFE_E2E=1 KNIFE_E2E_MRPACK=/path/to/pack.mrpack cargo test -p knife-core --test e2e modpack -- --nocapture
 # optionally exclude files, as you would by unticking them:
 #   KNIFE_E2E_EXCLUDE=mods/a.jar,mods/b.jar
 ```
 
-## Releases and the updater
+## Releases and updates
 
-Knife uses the Tauri updater with signed update bundles. Before the first public release:
+Knife doesn't update itself, so there's no updater and no signing key. On launch (and from Settings → About) it asks GitHub for the latest published release of `Aspenini/Knife` and, if it's newer, links to the release page. Users download the new installer or portable zip from there. Installing over an existing copy keeps all servers and settings.
 
-1. **Set the update endpoint.** `plugins.updater.endpoints` in `src-tauri/tauri.conf.json` currently points to the placeholder `https://releases.invalid/knife/latest.json`, which never resolves. Replace it with the URL where you'll publish `latest.json` (for GitHub Releases, `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`).
-2. **Signing key.** A key pair was generated with `npx tauri signer generate -w ~/.tauri/knife.key`, and its public key is already in `tauri.conf.json`. Keep `~/.tauri/knife.key` private and out of the repository. Give it to the build as `TAURI_SIGNING_PRIVATE_KEY` (plus `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if you set a password). If you generate a new key, update `pubkey` too.
-3. Code signing for Windows (Authenticode) and macOS (Developer ID plus notarization) is separate from updater signing. Configure it in `bundle.windows` and `bundle.macOS` when you have certificates.
+To release:
+
+1. Set the new version in `src-tauri/tauri.conf.json`, in `[workspace.package]` in the root `Cargo.toml` (the update check compares against this one) and in `package.json`.
+2. Build on each platform: `npm run tauri build` for installers (in `target/release/bundle/`) and `just build` for the portable zip (in `target/dist/`).
+3. Create a GitHub release tagged `v<version>`, upload the files and publish it. Drafts and pre-releases are ignored by the update check.
+
+If you fork Knife, change `LATEST_RELEASE_API` in `crates/knife-core/src/release.rs` to your repository.
+
+Code signing for Windows (Authenticode) and macOS (Developer ID plus notarization) is optional. Without it, Windows SmartScreen and macOS Gatekeeper warn users the first time they open Knife. Configure it in `bundle.windows` and `bundle.macOS` if you get certificates.
 
 The bundle identifier is `app.knife.manager`. Changing it after release moves the app's data folder.
 
@@ -104,6 +119,7 @@ The bundle identifier is `app.knife.manager`. Changing it after release moves th
 |---|---|---|---|
 | App data (settings, server list, Java, caches) | `%APPDATA%\app.knife.manager` | `~/Library/Application Support/app.knife.manager` | `~/.local/share/app.knife.manager` |
 | New servers (default) | `<app data>\servers` | same | same |
+| Backups (default; can be changed in Settings) | `<app data>\backups\<server id>` | same | same |
 | Logs | `<app data>\logs` | same | same |
 
 Knife writes its JSON files atomically and moves corrupt files aside instead of discarding them. Imported servers stay where they are.

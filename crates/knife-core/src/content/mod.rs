@@ -686,6 +686,8 @@ mod tests {
             created_at: chrono::Utc::now(),
             imported: false,
             order: 0,
+            pending_worlds: Vec::new(),
+            backup: Default::default(),
         }
     }
 

@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Plus, FolderInput, Package } from "@lucide/svelte";
-  import { check } from "@tauri-apps/plugin-updater";
   import { app } from "./lib/state.svelte";
-  import { errorText } from "./lib/api";
+  import { api, errorText } from "./lib/api";
   import TitleBar from "./lib/components/TitleBar.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import ServerHeader from "./lib/components/ServerHeader.svelte";
@@ -17,6 +16,8 @@
   import Content from "./lib/views/Content.svelte";
   import Files from "./lib/views/Files.svelte";
   import Network from "./lib/views/Network.svelte";
+  import Worlds from "./lib/views/Worlds.svelte";
+  import Backups from "./lib/views/Backups.svelte";
   import CreateServer from "./lib/dialogs/CreateServer.svelte";
   import ImportServer from "./lib/dialogs/ImportServer.svelte";
   import AppSettings from "./lib/dialogs/AppSettings.svelte";
@@ -29,9 +30,10 @@
     app
       .init()
       .then(() => {
-        if (app.settings?.checkForUpdates && !app.info?.portable && !import.meta.env.DEV) {
-          check()
-            .then((u) => u && app.toast("info", `Knife ${u.version} is available`, "Install it from Settings → About."))
+        if (app.settings?.checkForUpdates && !import.meta.env.DEV) {
+          api
+            .checkForUpdate()
+            .then((u) => u && app.toast("info", `Knife ${u.version} is available`, "Download it from Settings → About."))
             .catch(() => {});
         }
       })
@@ -67,6 +69,10 @@
                 <Players {server} />
               {:else if app.view === "content" && info?.content}
                 <Content {server} />
+              {:else if app.view === "worlds" && !info?.proxy}
+                <Worlds {server} />
+              {:else if app.view === "backups"}
+                <Backups {server} />
               {:else if app.view === "files"}
                 <Files {server} />
               {:else if app.view === "network" && info?.proxy}

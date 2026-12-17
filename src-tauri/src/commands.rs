@@ -11,7 +11,11 @@ use knife_core::java::JavaRuntime;
 use knife_core::kind::KindInfo;
 use knife_core::players::ListKind;
 use knife_core::providers::{GameVersion, LoaderVersion};
+use knife_core::backup_ops::{BackupsView, CreateBackup};
+use knife_core::backups::BackupSettings;
 use knife_core::tasks::TaskSnapshot;
+use knife_core::world_ops::{CreateWorld, WorldsView};
+use knife_core::worlds::Generation;
 use knife_core::*;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -33,7 +37,7 @@ pub struct AppInfo {
     data_dir: PathBuf,
     log_dir: PathBuf,
     total_memory: u64,
-    /// Running from a portable folder; the installer-based updater does not apply.
+    /// Running from a portable folder.
     portable: bool,
 }
 
@@ -242,11 +246,11 @@ async fn quit_app(app: tauri::AppHandle, s: State<'_, AppState>) -> R<()> {
     Ok(())
 }
 
-/// Stop every running server gracefully without exiting (used before updating).
+/// A newer Knife release on GitHub, if there is one. Knife only links to it;
+/// it never downloads or installs anything itself.
 #[tauri::command]
-async fn stop_all_servers(s: State<'_, AppState>) -> R<()> {
-    s.knife.stop_all().await;
-    Ok(())
+async fn check_for_update(s: State<'_, AppState>) -> R<Option<knife_core::release::KnifeRelease>> {
+    s.knife.check_knife_release(env!("CARGO_PKG_VERSION")).await
 }
 
 // -- configuration ---------------------------------------------------------
@@ -259,6 +263,91 @@ async fn get_properties(s: State<'_, AppState>, id: ServerId) -> R<PropertiesVie
 #[tauri::command]
 async fn update_properties(s: State<'_, AppState>, id: ServerId, changes: HashMap<String, String>) -> R<BTreeMap<String, String>> {
     s.knife.update_properties(id, changes)
+}
+
+// -- worlds ----------------------------------------------------------------
+
+#[tauri::command]
+async fn get_worlds(s: State<'_, AppState>, id: ServerId) -> R<WorldsView> {
+    let k = s.knife.clone();
+    blocking(move || k.worlds(id)).await
+}
+
+#[tauri::command]
+async fn create_world(s: State<'_, AppState>, id: ServerId, request: CreateWorld) -> R<WorldsView> {
+    let k = s.knife.clone();
+    blocking(move || k.create_world(id, request)).await
+}
+
+#[tauri::command]
+async fn update_pending_world(s: State<'_, AppState>, id: ServerId, name: String, generation: Generation) -> R<WorldsView> {
+    let k = s.knife.clone();
+    blocking(move || k.update_pending_world(id, &name, generation)).await
+}
+
+#[tauri::command]
+async fn set_active_world(s: State<'_, AppState>, id: ServerId, name: String) -> R<WorldsView> {
+    let k = s.knife.clone();
+    blocking(move || k.set_active_world(id, &name)).await
+}
+
+#[tauri::command]
+async fn rename_world(s: State<'_, AppState>, id: ServerId, name: String, new_name: String) -> R<WorldsView> {
+    let k = s.knife.clone();
+    blocking(move || k.rename_world(id, &name, &new_name)).await
+}
+
+#[tauri::command]
+async fn delete_world(s: State<'_, AppState>, id: ServerId, name: String) -> R<WorldsView> {
+    let k = s.knife.clone();
+    blocking(move || k.delete_world(id, &name)).await
+}
+
+#[tauri::command]
+async fn import_world(s: State<'_, AppState>, id: ServerId, source: PathBuf, name: Option<String>) -> R<Uuid> {
+    s.knife.import_world(id, source, name)
+}
+
+#[tauri::command]
+async fn get_world_game_rules(s: State<'_, AppState>, id: ServerId, world: Option<String>) -> R<GameRulesView> {
+    let k = s.knife.clone();
+    blocking(move || k.world_game_rules(id, world.as_deref())).await
+}
+
+#[tauri::command]
+async fn set_world_game_rules(s: State<'_, AppState>, id: ServerId, world: Option<String>, changes: HashMap<String, String>) -> R<()> {
+    let k = s.knife.clone();
+    blocking(move || k.set_world_game_rules(id, world.as_deref(), changes)).await
+}
+
+// -- backups ---------------------------------------------------------------
+
+#[tauri::command]
+async fn get_backups(s: State<'_, AppState>, id: ServerId) -> R<BackupsView> {
+    let k = s.knife.clone();
+    blocking(move || k.backups(id)).await
+}
+
+#[tauri::command]
+async fn create_backup(s: State<'_, AppState>, id: ServerId, request: CreateBackup) -> R<Uuid> {
+    s.knife.create_backup(id, request)
+}
+
+#[tauri::command]
+async fn restore_backup(s: State<'_, AppState>, id: ServerId, backup_id: String, safety_backup: bool) -> R<Uuid> {
+    s.knife.restore_backup(id, &backup_id, safety_backup)
+}
+
+#[tauri::command]
+async fn delete_backup(s: State<'_, AppState>, id: ServerId, backup_id: String) -> R<BackupsView> {
+    let k = s.knife.clone();
+    blocking(move || k.delete_backup(id, &backup_id)).await
+}
+
+#[tauri::command]
+async fn set_backup_settings(s: State<'_, AppState>, id: ServerId, settings: BackupSettings) -> R<BackupsView> {
+    let k = s.knife.clone();
+    blocking(move || k.set_backup_settings(id, settings)).await
 }
 
 #[tauri::command]
@@ -518,11 +607,25 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         runtimes,
         accept_eula,
         quit_app,
-        stop_all_servers,
+        check_for_update,
         get_properties,
         update_properties,
         get_game_rules,
         set_game_rules,
+        get_worlds,
+        create_world,
+        update_pending_world,
+        set_active_world,
+        rename_world,
+        delete_world,
+        import_world,
+        get_world_game_rules,
+        set_world_game_rules,
+        get_backups,
+        create_backup,
+        restore_backup,
+        delete_backup,
+        set_backup_settings,
         get_icon,
         set_icon,
         remove_icon,

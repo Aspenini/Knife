@@ -99,7 +99,6 @@ pub fn server_properties(mc: &str) -> Vec<Field> {
             "survival",
         ),
         help(f("force-gamemode", "Force game mode", "general", FieldType::Bool, "false"), "Players always join in the default game mode."),
-        f("hardcore", "Hardcore", "general", FieldType::Bool, "false"),
         f("pvp", "PvP", "general", FieldType::Bool, "true"),
         f("allow-flight", "Allow flight", "general", FieldType::Bool, "false"),
         help(f("spawn-protection", "Spawn protection radius", "general", int(0, 1000), "16"), "Blocks around spawn only operators can modify. 0 disables it."),
@@ -116,10 +115,14 @@ pub fn server_properties(mc: &str) -> Vec<Field> {
         ),
         f("enable-command-block", "Command blocks", "general", FieldType::Bool, "false"),
         // World
-        help(f("level-name", "World folder", "world", text(), "world"), "Changing this loads or creates a different world."),
-        help(f("level-seed", "Seed", "world", text(), ""), "Only used when a new world is generated. Empty picks a random seed."),
-        f("level-type", "World type", "world", FieldType::Choice { options: level_types, allow_custom: true }, if modern_level_types { "minecraft:normal" } else { "default" }),
-        f("generate-structures", "Generate structures", "world", FieldType::Bool, "true"),
+        // Generation: used once, when a world is first generated. Managed per
+        // world in the Worlds view rather than as server settings.
+        help(f("level-name", "Active world", "generation", text(), "world"), "The world folder the server loads."),
+        help(f("level-seed", "Seed", "generation", text(), ""), "Empty picks a random seed."),
+        f("level-type", "World type", "generation", FieldType::Choice { options: level_types, allow_custom: true }, if modern_level_types { "minecraft:normal" } else { "default" }),
+        f("generate-structures", "Generate structures", "generation", FieldType::Bool, "true"),
+        f("hardcore", "Hardcore", "generation", FieldType::Bool, "false"),
+        help(f("generator-settings", "Generator settings", "generation", text(), "{}"), "Advanced: JSON for flat worlds and custom generators."),
         f("allow-nether", "Allow the Nether", "world", FieldType::Bool, "true"),
         f("view-distance", "View distance", "world", int(3, 32), "10"),
         f("max-world-size", "World border radius", "world", int(1, 29_999_984), "29999984"),

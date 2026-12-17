@@ -2,12 +2,10 @@
   import { untrack } from "svelte";
   import { FolderOpen, RefreshCw, Trash2, Download } from "@lucide/svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { openPath } from "@tauri-apps/plugin-opener";
-  import { check, type Update } from "@tauri-apps/plugin-updater";
-  import { relaunch } from "@tauri-apps/plugin-process";
+  import { openPath, openUrl } from "@tauri-apps/plugin-opener";
   import { app } from "../state.svelte";
   import { api } from "../api";
-  import type { AppSettings, JavaRuntime } from "../types";
+  import type { AppSettings, JavaRuntime, KnifeRelease } from "../types";
   import Dialog from "../ui/Dialog.svelte";
   import Button from "../ui/Button.svelte";
   import IconButton from "../ui/IconButton.svelte";
@@ -16,7 +14,6 @@
   import Switch from "../ui/Switch.svelte";
   import Select from "../ui/Select.svelte";
   import Row from "../ui/Row.svelte";
-  import Progress from "../ui/Progress.svelte";
   import { confirm } from "../ui/confirm.svelte";
   import { memory } from "../format";
 
@@ -26,11 +23,9 @@
   let runtimes = $state<JavaRuntime[]>([]);
   let scanning = $state(false);
   let downloadMajor = $state("21");
-  let update = $state<Update | null>(null);
+  let update = $state<KnifeRelease | null>(null);
   let checking = $state(false);
   let checked = $state(false);
-  let installing = $state(false);
-  let installProgress = $state<number | null>(null);
 
   const totalMb = $derived(Math.floor((app.info?.totalMemory ?? 8 * 1024 ** 3) / 1024 / 1024));
   const maxMb = $derived(Math.max(1024, Math.floor((totalMb * 0.85) / 512) * 512));
@@ -89,43 +84,20 @@
     if (dir && !Array.isArray(dir)) s.serversDir = dir;
   }
 
+  async function chooseBackupsDir() {
+    const dir = await openDialog({ directory: true, defaultPath: s.backupsDir || undefined });
+    if (dir && !Array.isArray(dir)) s.backupsDir = dir;
+  }
+
   async function checkUpdates() {
     checking = true;
     try {
-      update = await check();
+      update = await api.checkForUpdate();
       checked = true;
     } catch (e) {
       app.toast("error", "Could not check for updates", e instanceof Error ? e.message : String(e));
     } finally {
       checking = false;
-    }
-  }
-
-  async function installUpdate() {
-    if (!update) return;
-    if (Object.values(app.runtimes).some((r) => r.status === "running" || r.status === "starting")) {
-      const c = await confirm({ title: "Stop servers and update?", body: "Running servers are stopped before Knife restarts.", confirm: "Update" });
-      if (!c.ok) return;
-    }
-    installing = true;
-    let total = 0;
-    let done = 0;
-    try {
-      await update.download((ev) => {
-        if (ev.event === "Started") total = ev.data.contentLength ?? 0;
-        else if (ev.event === "Progress") {
-          done += ev.data.chunkLength;
-          installProgress = total ? done / total : null;
-        }
-      });
-      installProgress = null;
-      // Servers are stopped gracefully before the installer replaces Knife.
-      await api.stopAll();
-      await update.install();
-      await relaunch();
-    } catch (e) {
-      app.fail(e);
-      installing = false;
     }
   }
 
@@ -164,6 +136,13 @@
         <Button onclick={chooseServersDir}>Change</Button>
       </div>
     </Row>
+    <Row label="Backups folder" help="Where backups are stored. Backups already taken are not moved." stacked>
+      <div class="flex gap-2">
+        <Input value={s.backupsDir || "Inside the Knife data folder"} readonly class="font-mono text-[11.5px]" />
+        {#if s.backupsDir}<Button variant="ghost" onclick={() => (s.backupsDir = "")}>Reset</Button>{/if}
+        <Button onclick={chooseBackupsDir}>Change</Button>
+      </div>
+    </Row>
     <Row label="Default memory for new servers">
       <div class="flex w-[260px] items-center gap-3">
         <input type="range" min="512" max={maxMb} step="512" bind:value={s.defaultMemoryMb} class="flex-1 accent-[var(--accent)]" />
@@ -182,11 +161,9 @@
     <Row label="Show snapshots and pre-releases">
       <Switch bind:checked={s.showSnapshots} label="Show snapshots" />
     </Row>
-    {#if !app.info?.portable}
-      <Row label="Check for Knife updates on launch">
-        <Switch bind:checked={s.checkForUpdates} label="Check for updates" />
-      </Row>
-    {/if}
+    <Row label="Check for new Knife versions on launch" help="Asks GitHub for the latest release. Knife never downloads or installs updates by itself.">
+      <Switch bind:checked={s.checkForUpdates} label="Check for new versions" />
+    </Row>
   {:else if page === "java"}
     <Row label="Download Java automatically" help="Knife installs a compatible Eclipse Temurin runtime when a server needs one.">
       <Switch bind:checked={s.autoDownloadJava} label="Download Java automatically" />
@@ -221,19 +198,23 @@
       <Button onclick={downloadJava}><Download /> Download Temurin</Button>
     </div>
   {:else}
-    <Row label="Knife {app.info?.version}" help={app.info?.portable ? "Portable edition. Update by replacing this folder's files; the data folder is kept." : "Open-source Minecraft server manager"}>
+    <Row
+      label="Knife {app.info?.version}"
+      help={update
+        ? app.info?.portable
+          ? `Knife ${update.version} is available. Download the new portable zip and copy its files over this folder; the data folder is kept.`
+          : `Knife ${update.version} is available. Download the installer and run it; your servers and settings are kept.`
+        : "Open-source Minecraft server manager"}
+    >
       <div class="flex items-center gap-2">
-        {#if app.info?.portable}
-          <span></span>
-        {:else if update}
-          <Button variant="primary" loading={installing} onclick={installUpdate}>Install {update.version} and restart</Button>
+        {#if update}
+          <Button variant="primary" onclick={() => openUrl(update!.url)}><Download /> Download {update.version}</Button>
         {:else}
           <Button loading={checking} onclick={checkUpdates}>{checked ? "Up to date" : "Check for updates"}</Button>
         {/if}
       </div>
     </Row>
-    {#if installing}<div class="py-2"><Progress value={installProgress} /></div>{/if}
-    {#if update?.body}<div class="selectable rounded border border-line bg-surface-2 p-3 text-[12px] whitespace-pre-wrap text-fg-2">{update.body}</div>{/if}
+    {#if update?.notes}<div class="selectable rounded border border-line bg-surface-2 p-3 text-[12px] whitespace-pre-wrap text-fg-2">{update.notes}</div>{/if}
     <Row label="Data folder" help={app.info?.dataDir}>
       <IconButton label="Open" onclick={() => openPath(app.info!.dataDir)}><FolderOpen /></IconButton>
     </Row>

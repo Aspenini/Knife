@@ -281,7 +281,7 @@ pub fn configure_backend(backend: &ServerConfig, proxy_dir: &Path, forwarding: F
                 let text = yaml_edit::set(&text, &["settings", "velocity-support", "secret"], yaml_edit::Scalar::Str(secret));
                 write_atomic(&path, text.as_bytes())?;
             }
-            set_bungeecord(dir, false)?;
+            set_bungeecord(backend, false)?;
         }
         (ForwardingMode::Modern, ServerKind::Fabric) => warnings.push(format!(
             "{} needs the FabricProxy-Lite mod to accept modern forwarding. Install it from Mods and set its secret to the one in the proxy's forwarding.secret file.",
@@ -297,7 +297,7 @@ pub fn configure_backend(backend: &ServerConfig, proxy_dir: &Path, forwarding: F
             backend.kind.name()
         )),
         (ForwardingMode::Legacy, k) if k.is_bukkit() => {
-            set_bungeecord(dir, true)?;
+            set_bungeecord(backend, true)?;
             if k.is_paper_family() && version::at_least(&backend.version, "1.19") {
                 let path = dir.join("config").join("paper-global.yml");
                 if path.exists() {
@@ -317,7 +317,42 @@ pub fn configure_backend(backend: &ServerConfig, proxy_dir: &Path, forwarding: F
     Ok(warnings)
 }
 
-fn set_bungeecord(dir: &Path, enabled: bool) -> Result<()> {
+/// Paper 26 and later read BungeeCord support from `config/paper-global.yml`
+/// (`proxies.bungee-cord.enabled`) and move `spigot.yml` aside on first start.
+fn paper_owns_bungeecord(backend: &ServerConfig) -> bool {
+    if !backend.kind.is_paper_family() {
+        return false;
+    }
+    let dir = &backend.path;
+    if dir.join("spigot.yml-README.txt").exists() {
+        return true;
+    }
+    if dir.join("spigot.yml").exists() {
+        return false;
+    }
+    let global = std::fs::read_to_string(dir.join("config").join("paper-global.yml")).unwrap_or_default();
+    if let Some(i) = global.find("bungee-cord:") {
+        // The new layout has an `enabled` key in the bungee-cord section.
+        let section: String = global[i..].lines().skip(1).take_while(|l| l.starts_with("    ") || l.trim().is_empty() || l.trim_start().starts_with('#')).collect();
+        if section.contains("enabled:") {
+            return true;
+        }
+    }
+    version::at_least(&backend.version, "26")
+}
+
+fn set_bungeecord(backend: &ServerConfig, enabled: bool) -> Result<()> {
+    let dir = &backend.path;
+    if paper_owns_bungeecord(backend) {
+        let path = dir.join("config").join("paper-global.yml");
+        if !enabled && !path.exists() {
+            return Ok(());
+        }
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = yaml_edit::set(&text, &["proxies", "bungee-cord", "enabled"], yaml_edit::Scalar::Bool(enabled));
+        std::fs::create_dir_all(dir.join("config"))?;
+        return write_atomic(&path, text.as_bytes());
+    }
     let path = dir.join("spigot.yml");
     if !enabled && !path.exists() {
         return Ok(());
@@ -341,7 +376,7 @@ pub fn release_backend(backend: &ServerConfig) -> Result<()> {
         let text = std::fs::read_to_string(&paper)?;
         write_atomic(&paper, yaml_edit::set(&text, &["proxies", "velocity", "enabled"], yaml_edit::Scalar::Bool(false)).as_bytes())?;
     }
-    set_bungeecord(dir, false)
+    set_bungeecord(backend, false)
 }
 
 #[cfg(test)]
@@ -385,5 +420,51 @@ mod tests {
         let v: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(dir.path().join("config.yml")).unwrap()).unwrap();
         assert_eq!(v["listeners"][0]["priorities"][0].as_str(), Some("hub"));
         assert_eq!(v["ip_forward"].as_bool(), Some(true));
+    }
+
+    fn backend(dir: &Path, version: &str) -> ServerConfig {
+        use crate::model::*;
+        ServerConfig {
+            id: uuid::Uuid::new_v4(),
+            name: "lobby".into(),
+            path: dir.to_path_buf(),
+            kind: ServerKind::Paper,
+            version: version.into(),
+            build: None,
+            launch: LaunchTarget::default(),
+            jvm: JvmSettings::default(),
+            server_args: vec![],
+            auto_start: false,
+            restart_on_crash: false,
+            schedule: vec![],
+            network: None,
+            java_major: None,
+            created_at: chrono::Utc::now(),
+            imported: false,
+            order: 0,
+            pending_worlds: Vec::new(),
+            backup: Default::default(),
+        }
+    }
+
+    #[test]
+    fn legacy_forwarding_follows_the_paper_config_layout() {
+        let yaml = |p: std::path::PathBuf| serde_yaml::from_str::<serde_yaml::Value>(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let proxy = tempfile::tempdir().unwrap();
+
+        // Paper 26 reads it from paper-global.yml and has no spigot.yml.
+        let new = tempfile::tempdir().unwrap();
+        let b = backend(new.path(), "26.4.1");
+        configure_backend(&b, proxy.path(), ForwardingMode::Legacy).unwrap();
+        assert_eq!(yaml(new.path().join("config/paper-global.yml"))["proxies"]["bungee-cord"]["enabled"].as_bool(), Some(true));
+        assert!(!new.path().join("spigot.yml").exists());
+        release_backend(&b).unwrap();
+        assert_eq!(yaml(new.path().join("config/paper-global.yml"))["proxies"]["bungee-cord"]["enabled"].as_bool(), Some(false));
+
+        // Older Paper keeps it in spigot.yml.
+        let old = tempfile::tempdir().unwrap();
+        let b = backend(old.path(), "1.21.1");
+        configure_backend(&b, proxy.path(), ForwardingMode::Legacy).unwrap();
+        assert_eq!(yaml(old.path().join("spigot.yml"))["settings"]["bungeecord"].as_bool(), Some(true));
     }
 }

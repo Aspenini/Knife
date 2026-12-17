@@ -134,7 +134,15 @@ async fn create_configure_run_shutdown() {
     eprintln!("server is running");
 
     // Server List Ping sees it with our MOTD settings applied.
-    let ping = knife_core::ping::ping("127.0.0.1", port).await.expect("server answers pings");
+    // The first status request can be slow right after startup on a busy machine.
+    let mut ping = None;
+    for _ in 0..5 {
+        ping = knife_core::ping::ping("127.0.0.1", port).await;
+        if ping.is_some() {
+            break;
+        }
+    }
+    let ping = ping.expect("server answers pings");
     assert_eq!(ping.online, 0);
 
     // Commands reach the server and output streams back.
@@ -189,7 +197,10 @@ async fn create_configure_run_shutdown() {
     let rules = knife.game_rules(id).unwrap();
     assert_eq!(rules.rules.iter().find(|r| r.name == keep.unwrap().name).map(|r| r.value.as_str()), Some("false"));
 
-    knife.delete_server(id, true).unwrap();
+    // Remove from Knife, then delete the files directly (not via the trash).
+    let dir = knife.server(id).unwrap().path;
+    knife.delete_server(id, false).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
     assert!(knife.server(id).is_err());
 }
 
@@ -261,5 +272,8 @@ async fn modpack_install_and_run() {
     knife.stop(id).unwrap();
     wait_status(&knife, id, &[Status::Stopped], Duration::from_secs(180)).await;
     assert!(!knife.runtime(id).last_exit.unwrap().forced);
-    knife.delete_server(id, true).unwrap();
+    // Remove from Knife, then delete the files directly (not via the trash).
+    let dir = knife.server(id).unwrap().path;
+    knife.delete_server(id, false).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

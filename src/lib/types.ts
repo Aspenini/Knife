@@ -26,7 +26,7 @@ export interface KindInfo {
 
 export type LaunchTarget = { type: "jar"; file: string } | { type: "argsFile"; file: string };
 export type JavaChoice = { mode: "auto" } | { mode: "custom"; path: string };
-export type ScheduledAction = "start" | "stop" | "restart";
+export type ScheduledAction = "start" | "stop" | "restart" | "backup";
 
 export interface ScheduleEntry {
   id: string;
@@ -76,6 +76,8 @@ export interface ServerConfig {
   createdAt: string;
   imported: boolean;
   order: number;
+  pendingWorlds: PendingWorld[];
+  backup: BackupSettings;
 }
 
 export type Theme = "system" | "dark" | "light";
@@ -89,6 +91,8 @@ export interface AppSettings {
   autoDownloadJava: boolean;
   checkForUpdates: boolean;
   showSnapshots: boolean;
+  /** Empty means the default, inside the Knife data folder. */
+  backupsDir: string;
 }
 
 export type Status = "stopped" | "starting" | "running" | "stopping" | "crashed";
@@ -207,7 +211,7 @@ export type FieldType =
 export type Field = FieldType & {
   key: string;
   label: string;
-  section: "general" | "world" | "players" | "network" | "resourcePack";
+  section: "general" | "world" | "generation" | "players" | "network" | "resourcePack";
   default: string;
   help: string | null;
 };
@@ -259,6 +263,14 @@ export interface PlayersView {
 export type ListKind = "ops" | "whitelist" | "bannedPlayers" | "bannedIps";
 
 export type Provider = "modrinth" | "hangar";
+export interface KnifeRelease {
+  version: string;
+  /** Release page with the downloads. */
+  url: string;
+  notes: string | null;
+  publishedAt: string | null;
+}
+
 export type SearchSort = "relevance" | "downloads" | "updated";
 
 export interface JarMeta {
@@ -441,4 +453,82 @@ export interface ModpackPreview {
   clientOverrideFiles: number;
   warnings: string[];
   javaRequirement: JavaRequirement;
+}
+
+// -- worlds ------------------------------------------------------------------
+
+/** Settings used once, when a world is first generated. */
+export interface Generation {
+  seed: string;
+  levelType: string;
+  structures: boolean;
+  hardcore: boolean;
+  generatorSettings: string;
+}
+
+export interface PendingWorld {
+  name: string;
+  generation: Generation;
+  createdAt: string;
+}
+
+export interface WorldInfo {
+  name: string;
+  active: boolean;
+  /** The server has created this world (it has a level.dat). */
+  generated: boolean;
+  /** Read from the world when generated, otherwise what will be used. */
+  generation: Generation | null;
+  size: number;
+  minecraftVersion: string | null;
+  lastPlayed: string | null;
+  created: string | null;
+  difficulty: string | null;
+  spawn: [number, number, number] | null;
+  dimensions: string[];
+  folders: string[];
+}
+
+export interface WorldsView {
+  worlds: WorldInfo[];
+  active: string;
+  running: boolean;
+  levelTypes: { value: string; label: string }[];
+  defaults: Generation;
+}
+
+// -- backups -----------------------------------------------------------------
+
+export type BackupScope = { type: "full" } | { type: "worlds"; names: string[] };
+export type BackupReason = "manual" | "scheduled" | "beforeRestore";
+export type ScheduledScope = "full" | "activeWorld";
+
+export interface BackupSettings {
+  keep: number;
+  scheduledScope: ScheduledScope;
+}
+
+export interface BackupInfo {
+  id: string;
+  serverId: string;
+  serverName: string;
+  createdAt: string;
+  scope: BackupScope;
+  reason: BackupReason;
+  note: string;
+  kind: ServerKind;
+  version: string;
+  entries: string[];
+  files: number;
+  originalBytes: number;
+  size: number;
+  path: string;
+}
+
+export interface BackupsView {
+  backups: BackupInfo[];
+  dir: string;
+  settings: BackupSettings;
+  running: boolean;
+  totalBytes: number;
 }

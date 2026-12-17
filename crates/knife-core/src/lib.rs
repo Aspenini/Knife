@@ -4,6 +4,8 @@
 //! The [`Knife`] type is the entry point. Front ends subscribe to its
 //! [`EventBus`] for console output, status changes and task progress.
 
+pub mod backup_ops;
+pub mod backups;
 pub mod config;
 pub mod console;
 pub mod content;
@@ -23,6 +25,9 @@ pub mod players;
 pub mod process;
 pub mod providers;
 pub mod proxy;
+pub mod release;
+pub mod world_ops;
+pub mod worlds;
 mod runtime;
 pub mod store;
 pub mod tasks;

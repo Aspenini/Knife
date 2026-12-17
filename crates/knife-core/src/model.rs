@@ -38,6 +38,7 @@ pub enum ScheduledAction {
     Start,
     Stop,
     Restart,
+    Backup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +146,11 @@ pub struct ServerConfig {
     /// Sidebar order.
     #[serde(default)]
     pub order: i64,
+    /// Worlds created in Knife that the server has not generated yet.
+    #[serde(default)]
+    pub pending_worlds: Vec<crate::worlds::PendingWorld>,
+    #[serde(default)]
+    pub backup: crate::backups::BackupSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +179,8 @@ pub struct AppSettings {
     pub check_for_updates: bool,
     /// Show snapshots and pre-releases in version lists.
     pub show_snapshots: bool,
+    /// Where backups are stored. Empty means `<data folder>/backups`.
+    pub backups_dir: PathBuf,
 }
 
 impl Default for AppSettings {
@@ -186,6 +194,7 @@ impl Default for AppSettings {
             auto_download_java: true,
             check_for_updates: true,
             show_snapshots: false,
+            backups_dir: PathBuf::new(),
         }
     }
 }

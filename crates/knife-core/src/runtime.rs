@@ -126,6 +126,8 @@ impl Knife {
         if !launch_file.is_file() && !matches!(cfg.launch, LaunchTarget::ArgsFile { .. }) {
             return Err(Error::Other(format!("The server software ({}) is missing. Reinstall it from Settings, then Software.", launch_file.file_name().unwrap_or_default().to_string_lossy())));
         }
+        // A world created in Knife gets its generation settings on first load.
+        self.apply_pending_generation(&cfg)?;
 
         if let Some(net) = cfg.network.as_ref().filter(|n| n.manage_backends) {
             for m in &net.members {
@@ -389,6 +391,10 @@ impl Knife {
                 }
                 self.stop(id)
             }
+            ScheduledAction::Backup => {
+                inst.system_line("Scheduled backup");
+                self.scheduled_backup(id).map(|_| ())
+            }
             ScheduledAction::Restart if active => {
                 inst.system_line("Scheduled restart");
                 if inst.status() == Status::Running && !self.server(id).map(|c| c.kind.is_proxy()).unwrap_or(true) {
@@ -434,6 +440,8 @@ mod tests {
             created_at: chrono::Utc::now(),
             imported: false,
             order: 0,
+            pending_worlds: Vec::new(),
+            backup: Default::default(),
         };
         let rt = JavaRuntime { path: "/java".into(), major: 17, version: "17".into(), vendor: None, managed: false };
         let args = build_args(&cfg, &rt);

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { Plus, Trash2, ImageUp, RefreshCw, Hash, FolderOpen } from "@lucide/svelte";
+  import { Plus, Trash2, ImageUp, RefreshCw, Hash, FolderOpen, Globe } from "@lucide/svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { app } from "../state.svelte";
   import { api } from "../api";
-  import type { Field, GameRulesView, JavaRuntime, Overview, PropertiesView, ScheduleEntry, ServerConfig } from "../types";
+  import type { Field, JavaRuntime, Overview, PropertiesView, ScheduleEntry, ServerConfig } from "../types";
   import PropField from "../components/PropField.svelte";
   import Row from "../ui/Row.svelte";
   import Input from "../ui/Input.svelte";
@@ -19,7 +19,7 @@
 
   let { server }: { server: ServerConfig } = $props();
 
-  type Page = "general" | "world" | "gamerules" | "players" | "network" | "resourcePack" | "java" | "automation" | "software" | "advanced";
+  type Page = "general" | "world" | "players" | "network" | "resourcePack" | "java" | "automation" | "software" | "advanced";
   const info = $derived(app.kindInfo(server.kind));
   const proxy = $derived(info?.proxy ?? false);
   const pages = $derived.by(() => {
@@ -28,7 +28,6 @@
       p.push(
         { value: "general", label: "General" },
         { value: "world", label: "World" },
-        { value: "gamerules", label: "Game rules" },
         { value: "players", label: "Players" },
       );
     p.push({ value: "network", label: "Network" });
@@ -113,41 +112,6 @@
     try {
       await api.setIcon(server.id, file as string);
       icon = await api.icon(server.id);
-    } catch (e) {
-      app.fail(e);
-    }
-  }
-
-  // ---- game rules -----------------------------------------------------------
-  let rules = $state<GameRulesView | null>(null);
-  let ruleEdits = $state<Record<string, string>>({});
-  let ruleFilter = $state("");
-  async function loadRules() {
-    try {
-      rules = await api.gameRules(server.id);
-      ruleEdits = {};
-    } catch (e) {
-      app.fail(e);
-    }
-  }
-  $effect(() => {
-    if (page === "gamerules") {
-      void server.id;
-      void app.runtimes[server.id]?.status;
-      loadRules();
-    }
-  });
-  async function applyRules() {
-    try {
-      await api.setGameRules(server.id, ruleEdits);
-      app.toast("success", "Game rules updated");
-      if (rules?.running) {
-        for (const [k, v] of Object.entries(ruleEdits)) {
-          const r = rules.rules.find((x) => x.name === k);
-          if (r) r.value = v;
-        }
-        ruleEdits = {};
-      } else await loadRules();
     } catch (e) {
       app.fail(e);
     }
@@ -310,9 +274,6 @@
   }
 
   const dirty = $derived(dirtyProps.length > 0 || dirtyServer);
-  const filteredRules = $derived(
-    (rules?.rules ?? []).filter((r) => !ruleFilter || r.label.toLowerCase().includes(ruleFilter.toLowerCase()) || r.name.toLowerCase().includes(ruleFilter.toLowerCase())),
-  );
 </script>
 
 <div class="flex h-full min-h-0">
@@ -351,6 +312,13 @@
             {#each fieldsFor(page as Field["section"]) as f (f.key)}
               <PropField field={f} bind:value={() => value(f), (v) => (edits[f.key] = v)} />
             {/each}
+            {#if page === "world"}
+              <div class="mt-4 flex items-center gap-3 rounded border border-line bg-surface-2 px-3 py-2.5 text-[12px] text-fg-2">
+                <Globe class="size-4 shrink-0 text-fg-3" />
+                <span class="flex-1">Seeds, world types, game rules and switching between worlds are in the Worlds tab.</span>
+                <Button size="sm" onclick={() => (app.view = "worlds")}>Open Worlds</Button>
+              </div>
+            {/if}
             {#if page === "resourcePack"}
               <div class="mt-3 flex justify-end">
                 <Button size="sm" loading={hashing} onclick={computeSha1}><Hash /> Compute SHA-1 from URL</Button>
@@ -363,31 +331,6 @@
             <Button size="sm" disabled={proxyPort === String(overview?.port ?? "")} onclick={saveProxyPort}>Save</Button>
           </Row>
           <p class="mt-4 text-[12px] text-fg-3">Backend servers and forwarding are configured in the Network tab.</p>
-        {:else if page === "gamerules"}
-          {#if !rules}
-            <div class="text-fg-3">Loading...</div>
-          {:else if !rules.available}
-            <div class="rounded border border-line bg-surface-2 px-4 py-6 text-center text-[12.5px] text-fg-2">
-              Game rules appear here once the world "{rules.world}" has been generated. Start the server once.
-            </div>
-          {:else}
-            <div class="mb-2 flex items-center gap-2">
-              <Input bind:value={ruleFilter} placeholder="Filter game rules" />
-            </div>
-            {#if !rules.running && app.runtimes[server.id]?.status && app.runtimes[server.id]?.status !== "stopped" && app.runtimes[server.id]?.status !== "crashed"}
-              <p class="mb-2 text-[12px] text-warn">Wait for the server to finish starting.</p>
-            {/if}
-            {#each filteredRules as r (r.name)}
-              {@const v = ruleEdits[r.name] ?? r.value}
-              <Row label={r.label} help={r.name}>
-                {#if r.boolean}
-                  <Switch checked={v === "true"} label={r.label} onchange={(c) => (ruleEdits[r.name] = c ? "true" : "false")} />
-                {:else}
-                  <Input value={v} oninput={(e) => (ruleEdits[r.name] = (e.target as HTMLInputElement).value)} class="w-[120px] text-right tabular-nums" />
-                {/if}
-              </Row>
-            {/each}
-          {/if}
         {:else if page === "java"}
           <Row label="Memory" help="Maximum memory the server may use. Leave room for your operating system.">
             <div class="flex w-full items-center gap-3">
@@ -432,7 +375,7 @@
           <div class="mt-6 mb-2 flex items-center justify-between">
             <div>
               <div class="text-[12.5px]">Schedule</div>
-              <div class="text-[11.5px] text-fg-3">Daily actions in local time. Players are warned 10 seconds before a restart or stop.</div>
+              <div class="text-[11.5px] text-fg-3">Daily actions in local time. Players are warned 10 seconds before a restart or stop. What a backup includes is set in the Backups tab.</div>
             </div>
             <Button size="sm" onclick={addSchedule}><Plus /> Add</Button>
           </div>
@@ -446,6 +389,7 @@
                     { value: "restart", label: "Restart" },
                     { value: "stop", label: "Stop" },
                     { value: "start", label: "Start" },
+                    { value: "backup", label: "Back up" },
                   ]}
                 />
               </div>
@@ -528,12 +472,6 @@
             if (dirtyServer) await saveServer();
           }}>Save</Button
         >
-      </div>
-    {:else if page === "gamerules" && Object.keys(ruleEdits).length}
-      <div class="anim-up flex h-12 shrink-0 items-center justify-end gap-2 border-t border-line bg-surface px-5">
-        <span class="mr-auto text-[12px] text-fg-3">{rules?.running ? "Applied immediately with /gamerule" : "Written to level.dat"}</span>
-        <Button variant="ghost" onclick={() => (ruleEdits = {})}>Discard</Button>
-        <Button variant="primary" onclick={applyRules}>Apply</Button>
       </div>
     {/if}
   </div>

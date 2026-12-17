@@ -334,7 +334,7 @@ impl Knife {
         Ok(())
     }
 
-    fn modify(&self, id: ServerId, f: impl FnOnce(&mut ServerConfig) -> Result<()>) -> Result<ServerConfig> {
+    pub(crate) fn modify(&self, id: ServerId, f: impl FnOnce(&mut ServerConfig) -> Result<()>) -> Result<ServerConfig> {
         let mut cfg = self.server(id)?;
         f(&mut cfg)?;
         self.put_server(cfg.clone())?;
@@ -622,6 +622,8 @@ impl Knife {
             created_at: chrono::Utc::now(),
             imported: false,
             order,
+            pending_worlds: Vec::new(),
+            backup: Default::default(),
         };
         self.put_server(cfg)
     }
@@ -713,6 +715,8 @@ impl Knife {
             created_at: chrono::Utc::now(),
             imported: true,
             order,
+            pending_worlds: Vec::new(),
+            backup: Default::default(),
         };
         self.put_server(cfg)?;
         let task = if !launch_exists {
@@ -772,6 +776,8 @@ impl Knife {
                 created_at: chrono::Utc::now(),
                 imported: true,
                 order,
+                pending_worlds: Vec::new(),
+                backup: Default::default(),
             };
             self.put_server(cfg)?;
             ids.push(id);
@@ -1375,5 +1381,12 @@ impl Knife {
 
     pub fn dismiss_task(&self, id: Uuid) {
         self.tasks.dismiss(id)
+    }
+
+    // -- Knife releases ------------------------------------------------------
+
+    /// A Knife release newer than `current`, if one has been published.
+    pub async fn check_knife_release(&self, current: &str) -> Result<Option<crate::release::KnifeRelease>> {
+        crate::release::check(&self.http, current).await
     }
 }

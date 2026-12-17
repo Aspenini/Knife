@@ -7,7 +7,7 @@
   let option = $state(false);
   $effect(() => {
     open = !!confirmState.current;
-    option = false;
+    option = confirmState.current?.optionDefault ?? false;
   });
 
   function finish(ok: boolean) {

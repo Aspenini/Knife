@@ -5,6 +5,8 @@ export interface ConfirmRequest {
   danger?: boolean;
   /** Optional checkbox, e.g. "Also delete files". */
   option?: string;
+  /** Whether the checkbox starts ticked. */
+  optionDefault?: boolean;
   resolve: (r: { ok: boolean; option: boolean }) => void;
 }
 
