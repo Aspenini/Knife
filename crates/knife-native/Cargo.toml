@@ -10,10 +10,46 @@ publish = false
 [dependencies]
 knife-core = { path = "../knife-core" }
 # Rune is pre-release and only supported as a pinned git revision of `dev`.
-rune = { git = "https://github.com/anomalyco/rune", rev = "c0929cf01c5f910e68aff025c488c9bd97d1fe1a" }
+# Rune's defaults include video, a web-browser backend, PDF preview, spell-checking and many image
+# codecs that Knife doesn't use; only what Knife needs is turned on.
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0929cf01c5f910e68aff025c488c9bd97d1fe1a", default-features = false, features = [
+    # Screen readers, text fields, fonts and icons.
+    "accessibility",
+    "text-edit",
+    "text-selection",
+    "text-full",
+    "embedded-fonts",
+    "icons",
+    "virtual-list",
+    # File dialogs, opening folders and links.
+    "desktop-shell",
+    "native-file-dialog",
+    # Rendering: redraw only what changed, shadows and effects, a CPU-drawn first frame.
+    "retained-paint",
+    "partial-damage",
+    "uber-shaders",
+    "layer-effects",
+    "wgsl-compiler",
+    "cpu-boot",
+    # macOS and Linux windows.
+    "metal-backend",
+    "metal-wgsl-compiler",
+    "macos-standard-menus",
+    "x11",
+    "wayland-csd-frame",
+    "wayland-csd-title",
+] }
+# Without the syntax highlighter (190 languages) and studio widgets.
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c0929cf01c5f910e68aff025c488c9bd97d1fe1a", default-features = false }
 tokio = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
+
+[features]
+# Rune's headless tooling: `--snap`, `--scene` and the other flags in debug builds. Leave it out of
+# builds you hand to people: `cargo build --release -p knife-native --no-default-features`.
+default = ["devtools"]
+devtools = ["rune/devtools"]
 
 [dev-dependencies]
 tempfile = "3"

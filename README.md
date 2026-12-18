@@ -115,17 +115,19 @@ The bundle identifier is `app.knife.manager`. Changing it after release moves th
 
 ## Experimental native frontend
 
-`crates/knife-native` is an experiment towards replacing the Tauri frontend with a native one built on [Rune](https://github.com/anomalyco/rune), a GPU-rendered Rust UI (pre-release, used as a pinned git revision). It calls `knife-core` directly in the same process, with no IPC or web view. So far it has the server list, start/stop/restart/force stop, live stats, running tasks, and the console with command input. Everything else is still Tauri-only.
+`crates/knife-native` is an experiment towards replacing the Tauri frontend with a native one built on [Rune](https://github.com/anomalyco/rune), a GPU-rendered Rust UI (pre-release, used as a pinned git revision). It calls `knife-core` directly in the same process, with no IPC or web view. It covers what the Tauri app does: creating servers, importing modpacks, folders and Fork servers, the console, players, plugins and mods, proxy networks, worlds, backups, files, per-server and app settings, Java runtimes, tasks and the release check. Differences: servers are reordered from their right-click menu instead of by dragging, and the server icon can be set or removed but is not previewed.
 
 ```sh
 cargo run -p knife-native
-# headless screenshot with demo data:
+# headless screenshots; --list-scenes shows the others (settings, players, worlds, create, ...):
 cargo run -p knife-native -- --snap target/knife-native.png --scene demo --theme dark
 # tests, including one that drives a real Vanilla server through the UI:
 KNIFE_E2E=1 cargo test -p knife-native
+# a release build to hand out, without Rune's headless tooling:
+cargo build --release -p knife-native --no-default-features
 ```
 
-It uses the same data folder as the Tauri app (or `KNIFE_DATA_DIR`). Don't run both at once.
+It uses the same data folder as the Tauri app (or `KNIFE_DATA_DIR`). Don't run both at once. Scenes other than `demo` add offline demo servers to the data folder, so render them with `KNIFE_DATA_DIR` set to a scratch folder.
 
 ## Where things live
 
