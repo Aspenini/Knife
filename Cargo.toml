@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/knife-core", "crates/knife-native", "src-tauri"]
+members = ["crates/knife-core", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

@@ -62,6 +62,9 @@ impl Knife {
         if cfg.kind.is_proxy() {
             return Err(Error::Unsupported("Proxies have no worlds".into()));
         }
+        if !cfg.kind.uses_properties() {
+            return Err(Error::Unsupported(format!("Knife does not manage {} worlds yet. Choose the world folder and seed in Settings, then World.", cfg.kind.name())));
+        }
         Ok(cfg)
     }
 
@@ -197,7 +200,7 @@ impl Knife {
     /// Before a start: if the active world has not been generated and Knife has
     /// generation settings for it, put them into `server.properties`.
     pub(crate) fn apply_pending_generation(&self, cfg: &ServerConfig) -> Result<()> {
-        if cfg.kind.is_proxy() {
+        if !cfg.kind.uses_properties() {
             return Ok(());
         }
         let active = Self::active_world_name(cfg);
@@ -338,5 +341,8 @@ impl Knife {
 
 /// Used by tests and the backup code: the active world's folder name.
 pub fn active_world(server_dir: &Path) -> String {
+    if server_dir.join(config::pumpkin::FILE).is_file() && !server_dir.join(config::SERVER_PROPERTIES).is_file() {
+        return config::pumpkin::level_name(server_dir);
+    }
     config::read_properties(server_dir).ok().and_then(|p| p.get("level-name").map(str::to_string)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "world".into())
 }

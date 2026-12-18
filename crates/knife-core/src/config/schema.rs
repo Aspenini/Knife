@@ -34,24 +34,24 @@ pub struct Field {
     pub help: Option<&'static str>,
 }
 
-fn opts(pairs: &[(&str, &str)]) -> Vec<ChoiceOption> {
+pub(crate) fn opts(pairs: &[(&str, &str)]) -> Vec<ChoiceOption> {
     pairs.iter().map(|(v, l)| ChoiceOption { value: v.to_string(), label: l.to_string() }).collect()
 }
 
-fn f(key: &'static str, label: &'static str, section: &'static str, ty: FieldType, default: &str) -> Field {
+pub(crate) fn f(key: &'static str, label: &'static str, section: &'static str, ty: FieldType, default: &str) -> Field {
     Field { key, label, section, ty, default: default.to_string(), help: None }
 }
 
-fn help(mut field: Field, text: &'static str) -> Field {
+pub(crate) fn help(mut field: Field, text: &'static str) -> Field {
     field.help = Some(text);
     field
 }
 
-fn int(min: i64, max: i64) -> FieldType {
+pub(crate) fn int(min: i64, max: i64) -> FieldType {
     FieldType::Int { min, max }
 }
 
-fn text() -> FieldType {
+pub(crate) fn text() -> FieldType {
     FieldType::Text { max_len: None }
 }
 

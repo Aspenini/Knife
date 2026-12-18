@@ -105,10 +105,45 @@ fn single_subdir(dir: &Path) -> Option<String> {
     (subs.len() == 1).then(|| subs[0].clone())
 }
 
+/// The Pumpkin executable in a server folder: `pumpkin(.exe)` or a release
+/// asset name such as `pumpkin-X64-Linux`.
+fn pumpkin_binary(dir: &Path) -> Option<String> {
+    let preferred = providers::pumpkin::binary_name();
+    if dir.join(preferred).is_file() {
+        return Some(preferred.into());
+    }
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| {
+            let l = n.to_ascii_lowercase();
+            l.starts_with("pumpkin") && !l.ends_with(".toml") && (if cfg!(windows) { l.ends_with(".exe") } else { !l.contains('.') })
+        })
+        .collect();
+    names.sort();
+    names.into_iter().next()
+}
+
+/// Pumpkin logs `Starting Pumpkin 0.3.0+26.4-26.70 Java Minecraft ...` on start.
+fn pumpkin_version_from_log(dir: &Path) -> Option<String> {
+    let log = std::fs::read_to_string(dir.join("logs").join("latest.log")).ok()?;
+    log.lines().find_map(|l| l.split("Starting Pumpkin ").nth(1)?.split_whitespace().next().map(str::to_string))
+}
+
 /// Figure out what kind of server lives in `dir`.
 pub fn detect(dir: &Path) -> Detected {
     let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Server".into());
     let mut d = Detected { path: dir.to_path_buf(), name, kind: None, version: None, build: None, launch: None, port: None, looks_like_server: false };
+    if dir.join(config::pumpkin::FILE).is_file() && !dir.join(config::SERVER_PROPERTIES).is_file() {
+        d.kind = Some(ServerKind::Pumpkin);
+        d.port = Some(config::pumpkin::port(dir));
+        d.looks_like_server = true;
+        d.launch = pumpkin_binary(dir).map(|file| LaunchTarget::Native { file });
+        d.version = pumpkin_version_from_log(dir);
+        return d;
+    }
     let props = config::read_properties(dir).ok();
     d.port = props.as_ref().and_then(|p| p.get("server-port")).and_then(|p| p.parse().ok());
     d.looks_like_server = dir.join("server.properties").exists()
@@ -350,5 +385,21 @@ mod tests {
         assert_eq!(d.version.as_deref(), Some("1.21.4"));
         assert_eq!(d.port, Some(25570));
         assert_eq!(d.launch, Some(LaunchTarget::Jar { file: "minecraft_server.jar".into() }));
+    }
+
+    #[test]
+    fn detects_pumpkin() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = providers::pumpkin::binary_name();
+        std::fs::write(dir.path().join(bin), b"binary").unwrap();
+        std::fs::write(dir.path().join("pumpkin.toml"), "[networking.java]\naddress = \"0.0.0.0:25580\"\n").unwrap();
+        std::fs::create_dir(dir.path().join("logs")).unwrap();
+        std::fs::write(dir.path().join("logs").join("latest.log"), "22:13:25  INFO Starting Pumpkin 0.3.0+26.4-26.70 Java Minecraft (Protocol 778)\n").unwrap();
+        let d = detect(dir.path());
+        assert_eq!(d.kind, Some(ServerKind::Pumpkin));
+        assert!(d.looks_like_server);
+        assert_eq!(d.port, Some(25580));
+        assert_eq!(d.version.as_deref(), Some("0.3.0+26.4-26.70"));
+        assert_eq!(d.launch, Some(LaunchTarget::Native { file: bin.into() }));
     }
 }

@@ -10,6 +10,7 @@
     fabric: ["Fa", "#c8b48a"],
     forge: ["Fo", "#8592a6"],
     neoforge: ["N", "#d9783b"],
+    pumpkin: ["Pk", "#f08a24"],
     velocity: ["Ve", "#4fb3d9"],
     waterfall: ["W", "#4f84d9"],
     bungeecord: ["B", "#d9b74f"],

@@ -158,6 +158,9 @@
     <Row label="Console history" help="Lines kept per server in the console.">
       <Input type="number" min="500" max="100000" step="500" bind:value={s.consoleHistory} class="w-[100px]" />
     </Row>
+    <Row label="Close button minimizes to tray" help="Closing the window keeps Knife and your servers running in the tray. Quit from the tray icon's menu.">
+      <Switch bind:checked={s.closeToTray} label="Close button minimizes to tray" />
+    </Row>
     <Row label="Show snapshots and pre-releases">
       <Switch bind:checked={s.showSnapshots} label="Show snapshots" />
     </Row>

@@ -224,6 +224,7 @@ pub fn write_proxy_config(kind: ServerKind, dir: &Path, backends: &[ResolvedBack
                 let mut entry = serde_yaml::Mapping::new();
                 let motd = b
                     .server
+                    .filter(|s| s.kind.uses_properties())
                     .and_then(|s| config::read_properties(&s.path).ok())
                     .and_then(|p| p.get("motd").map(str::to_string))
                     .unwrap_or_else(|| b.name.clone());
@@ -252,6 +253,20 @@ pub fn write_proxy_config(kind: ServerKind, dir: &Path, backends: &[ResolvedBack
 pub fn configure_backend(backend: &ServerConfig, proxy_dir: &Path, forwarding: ForwardingMode) -> Result<Vec<String>> {
     let dir = &backend.path;
     let mut warnings = Vec::new();
+    if backend.kind == ServerKind::Pumpkin {
+        use config::pumpkin::ProxyForwarding;
+        let secret;
+        let fwd = match forwarding {
+            ForwardingMode::Modern => {
+                secret = ensure_secret(proxy_dir)?;
+                ProxyForwarding::Velocity(&secret)
+            }
+            ForwardingMode::Legacy => ProxyForwarding::BungeeCord,
+            ForwardingMode::None => ProxyForwarding::None,
+        };
+        config::pumpkin::join_network(dir, fwd)?;
+        return Ok(warnings);
+    }
     let mut props = config::read_properties(dir)?;
     // Players are authenticated by the proxy; the backend must not do it again,
     // and it must only be reachable through the proxy.
@@ -365,6 +380,9 @@ fn set_bungeecord(backend: &ServerConfig, enabled: bool) -> Result<()> {
 /// Restore a server that leaves a network to standalone operation.
 pub fn release_backend(backend: &ServerConfig) -> Result<()> {
     let dir = &backend.path;
+    if backend.kind == ServerKind::Pumpkin {
+        return config::pumpkin::leave_network(dir);
+    }
     let mut props = config::read_properties(dir)?;
     props.set("online-mode", "true");
     if props.get("server-ip") == Some("127.0.0.1") {

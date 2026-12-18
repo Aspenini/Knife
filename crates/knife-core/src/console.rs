@@ -7,6 +7,11 @@ use std::sync::LazyLock;
 
 static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07").unwrap());
 static DONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Done \(\d+[.,]?\d*\s?m?s\)!").unwrap());
+// Pumpkin logs `22:13:25  INFO Server is now running. Connect using port: ...`.
+static PUMPKIN_READY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:\d\d:\d\d:\d\d\s+)?INFO\s+Server is now running\.").unwrap());
+// `22:13:30  INFO Steve joined the game`
+static PUMPKIN_JOIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:\d\d:\d\d:\d\d\s+)?INFO\s+([A-Za-z0-9_.*]{1,17}) joined the game\s*$").unwrap());
+static PUMPKIN_LEAVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:\d\d:\d\d:\d\d\s+)?INFO\s+([A-Za-z0-9_.*]{1,17}) left the game\s*$").unwrap());
 static BUNGEE_LISTENING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Listening on /").unwrap());
 // `[12:00:00] [Server thread/INFO]: Steve joined the game` / `[12:00:00 INFO]: Steve joined the game`
 static JOIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]: ([A-Za-z0-9_.*]{1,17}) joined the game\s*$").unwrap());
@@ -36,10 +41,10 @@ pub fn parse_line(plain: &str) -> Option<LineEvent> {
     if plain.contains("Failed to start the minecraft server") && !plain.contains("<") {
         return Some(LineEvent::StartupFailed);
     }
-    if DONE.is_match(plain) && !plain.contains("<") || BUNGEE_LISTENING.is_match(plain) {
+    if DONE.is_match(plain) && !plain.contains("<") || BUNGEE_LISTENING.is_match(plain) || PUMPKIN_READY.is_match(plain) {
         return Some(LineEvent::Started);
     }
-    for (re, join) in [(&JOIN, true), (&LEAVE, false), (&VELOCITY_JOIN, true), (&VELOCITY_LEAVE, false), (&BUNGEE_JOIN, true), (&BUNGEE_LEAVE, false)] {
+    for (re, join) in [(&JOIN, true), (&LEAVE, false), (&VELOCITY_JOIN, true), (&VELOCITY_LEAVE, false), (&BUNGEE_JOIN, true), (&BUNGEE_LEAVE, false), (&PUMPKIN_JOIN, true), (&PUMPKIN_LEAVE, false)] {
         if let Some(c) = re.captures(plain) {
             let name = c[1].to_string();
             return Some(if join { LineEvent::Joined(name) } else { LineEvent::Left(name) });
@@ -106,7 +111,7 @@ pub fn diagnose(lines: &[String], exit_code: Option<i32>) -> Diagnosis {
     if has("UnsupportedClassVersionError") || has("Unsupported Java detected") || has("requires running the server with Java") {
         return d("java_version", "The selected Java version is not supported", "Open Settings, then Java, and choose Automatic so Knife picks a compatible runtime.");
     }
-    if has("FAILED TO BIND TO PORT") || has("Address already in use") || has("BindException") {
+    if has("FAILED TO BIND TO PORT") || has("Address already in use") || has("Only one usage of each socket address") || has("BindException") {
         return d("port_in_use", "The server port is already in use", "Another server or program is using this port. Stop it, or change the port in Settings, then Network.");
     }
     if has("Could not reserve enough space for") || has("Invalid maximum heap size") || has("Invalid initial heap size") {
@@ -168,6 +173,12 @@ mod tests {
         assert_eq!(parse_line("[12:00:00 INFO]: Alex_2 left the game"), Some(LineEvent::Left("Alex_2".into())));
         // Chat cannot spoof join messages.
         assert_eq!(parse_line("[12:00:00 INFO]: <Steve> Bob joined the game"), None);
+        // Pumpkin
+        assert_eq!(parse_line("22:13:25  INFO Server is now running. Connect using port: Java Edition: 0.0.0.0:25999"), Some(LineEvent::Started));
+        assert_eq!(parse_line("22:13:30  INFO Steve joined the game"), Some(LineEvent::Joined("Steve".into())));
+        assert_eq!(parse_line("INFO Alex_2 left the game"), Some(LineEvent::Left("Alex_2".into())));
+        assert_eq!(parse_line("22:13:30  INFO <Steve> Server is now running."), None);
+        assert_eq!(parse_line("22:13:30  INFO <Steve> Bob joined the game"), None);
         assert_eq!(parse_line("[12:00:00 INFO]: [connected player] Steve (/127.0.0.1:5000) has connected"), Some(LineEvent::Joined("Steve".into())));
         assert_eq!(strip_ansi("\x1b[33;1mWARN\x1b[m text"), "WARN text");
     }

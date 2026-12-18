@@ -8,6 +8,7 @@ export type ServerKind =
   | "fabric"
   | "forge"
   | "neoforge"
+  | "pumpkin"
   | "velocity"
   | "waterfall"
   | "bungeecord";
@@ -22,9 +23,16 @@ export interface KindInfo {
   content: ContentKind | null;
   hasLoaderVersions: boolean;
   legacy: boolean;
+  /** Runs on Java: memory and Java runtime settings apply. */
+  java: boolean;
+  /** Needs the Minecraft EULA accepted in eula.txt. */
+  eula: boolean;
+  /** Knife manages its worlds in the Worlds tab. */
+  worlds: boolean;
+  experimental: boolean;
 }
 
-export type LaunchTarget = { type: "jar"; file: string } | { type: "argsFile"; file: string };
+export type LaunchTarget = { type: "jar"; file: string } | { type: "argsFile"; file: string } | { type: "native"; file: string };
 export type JavaChoice = { mode: "auto" } | { mode: "custom"; path: string };
 export type ScheduledAction = "start" | "stop" | "restart" | "backup";
 
@@ -93,6 +101,8 @@ export interface AppSettings {
   showSnapshots: boolean;
   /** Empty means the default, inside the Knife data folder. */
   backupsDir: string;
+  /** Closing the window hides it to the tray instead of quitting. */
+  closeToTray: boolean;
 }
 
 export type Status = "stopped" | "starting" | "running" | "stopping" | "crashed";

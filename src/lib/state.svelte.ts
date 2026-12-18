@@ -82,6 +82,10 @@ class Store {
     await listen<KnifeEvent>("knife://event", (e) => this.onEvent(e.payload));
     await listen("knife://resync", () => this.resync());
     await listen("knife://close-requested", () => (this.dialog = "quit"));
+    // A running server picked from the tray menu.
+    await listen<string>("knife://select-server", (e) => {
+      if (this.servers.some((s) => s.id === e.payload)) this.select(e.payload);
+    });
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
       if (this.settings?.theme === "system") this.applyTheme("system");
     });
@@ -169,7 +173,7 @@ class Store {
     const s = this.servers.find((x) => x.id === id);
     if (s && this.view === "network" && !this.kindInfo(s.kind)?.proxy) this.view = "console";
     if (s && this.view === "content" && !this.kindInfo(s.kind)?.content) this.view = "console";
-    if (s && this.view === "worlds" && this.kindInfo(s.kind)?.proxy) this.view = "console";
+    if (s && this.view === "worlds" && !this.kindInfo(s.kind)?.worlds) this.view = "console";
   }
 
   applyTheme(theme: Theme) {

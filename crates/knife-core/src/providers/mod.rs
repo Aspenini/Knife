@@ -4,6 +4,7 @@ mod fabric;
 mod forge;
 mod mojang;
 mod papermc;
+pub mod pumpkin;
 mod purpur;
 mod spigot;
 
@@ -113,6 +114,7 @@ impl Catalog {
             ServerKind::Forge => forge::forge_game_versions(self).await,
             ServerKind::NeoForge => forge::neoforge_game_versions(self).await,
             ServerKind::BungeeCord => Ok(vec![GameVersion { id: "latest".into(), stable: true }]),
+            ServerKind::Pumpkin => pumpkin::versions(self).await,
         }
     }
 
@@ -125,7 +127,8 @@ impl Catalog {
         }
     }
 
-    /// The Java version range a server needs.
+    /// The Java version range a server needs. Not meaningful for native servers
+    /// (see [`ServerKind::uses_java`]); callers skip Java for those.
     pub async fn java_requirement(&self, kind: ServerKind, version: &str) -> JavaRequirement {
         let min = match kind {
             ServerKind::Velocity => papermc::java_minimum(self, "velocity", version).await.unwrap_or(21),
@@ -152,6 +155,7 @@ impl Catalog {
             ServerKind::Forge => forge::install_forge(self, &req, task).await,
             ServerKind::NeoForge => forge::install_neoforge(self, &req, task).await,
             ServerKind::Spigot => spigot::install(self, &req, task).await,
+            ServerKind::Pumpkin => pumpkin::install(self, req.version, req.dir, task).await,
             ServerKind::BungeeCord => {
                 task.stage("Downloading BungeeCord");
                 let url = "https://ci.md-5.net/job/BungeeCord/lastSuccessfulBuild/artifact/bootstrap/target/BungeeCord.jar";

@@ -32,8 +32,8 @@
       );
     p.push({ value: "network", label: "Network" });
     if (!proxy) p.push({ value: "resourcePack", label: "Resource pack" });
+    if (info?.java !== false) p.push({ value: "java", label: "Java & memory" });
     p.push(
-      { value: "java", label: "Java & memory" },
       { value: "automation", label: "Automation" },
       { value: "software", label: "Software" },
       { value: "advanced", label: "Advanced" },
@@ -119,12 +119,15 @@
 
   // ---- resource pack sha1 ---------------------------------------------------
   let hashing = $state(false);
+  // Pumpkin keeps these in pumpkin.toml under resource_pack.java.
+  const packKeys = $derived(server.kind === "pumpkin" ? { url: "resource_pack.java.url", sha1: "resource_pack.java.sha1" } : { url: "resource-pack", sha1: "resource-pack-sha1" });
   async function computeSha1() {
-    const url = value(propsView!.fields.find((f) => f.key === "resource-pack")!);
+    const field = propsView?.fields.find((f) => f.key === packKeys.url);
+    const url = field ? value(field) : "";
     if (!url) return app.toast("error", "Enter the resource pack URL first");
     hashing = true;
     try {
-      edits["resource-pack-sha1"] = await api.resourcePackSha1(url);
+      edits[packKeys.sha1] = await api.resourcePackSha1(url);
     } catch (e) {
       app.fail(e);
     } finally {
@@ -312,7 +315,7 @@
             {#each fieldsFor(page as Field["section"]) as f (f.key)}
               <PropField field={f} bind:value={() => value(f), (v) => (edits[f.key] = v)} />
             {/each}
-            {#if page === "world"}
+            {#if page === "world" && info?.worlds}
               <div class="mt-4 flex items-center gap-3 rounded border border-line bg-surface-2 px-3 py-2.5 text-[12px] text-fg-2">
                 <Globe class="size-4 shrink-0 text-fg-3" />
                 <span class="flex-1">Seeds, world types, game rules and switching between worlds are in the Worlds tab.</span>
@@ -441,8 +444,8 @@
             <Row label="Disk usage"><span class="text-[12.5px] text-fg-2 tabular-nums">{bytes(overview.diskBytes)}</span></Row>
           {/if}
           <Row label="Minecraft EULA" help="Required by Mojang before a server can run.">
-            {#if proxy || overview?.eulaAccepted}
-              <span class="text-[12.5px] text-fg-2">{proxy ? "Not required" : "Accepted"}</span>
+            {#if info?.eula === false || overview?.eulaAccepted}
+              <span class="text-[12.5px] text-fg-2">{info?.eula === false ? "Not required" : "Accepted"}</span>
             {:else}
               <Button size="sm" onclick={() => (app.eulaFor = server.id)}>Review</Button>
             {/if}

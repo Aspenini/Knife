@@ -14,6 +14,17 @@ pub enum LaunchTarget {
     Jar { file: String },
     /// `java @<file>` (modern Forge / NeoForge argument files)
     ArgsFile { file: String },
+    /// A native executable run directly, without Java (Pumpkin).
+    Native { file: String },
+}
+
+impl LaunchTarget {
+    /// The file the target launches, relative to the server directory.
+    pub fn file(&self) -> &str {
+        match self {
+            LaunchTarget::Jar { file } | LaunchTarget::ArgsFile { file } | LaunchTarget::Native { file } => file,
+        }
+    }
 }
 
 impl Default for LaunchTarget {
@@ -181,6 +192,8 @@ pub struct AppSettings {
     pub show_snapshots: bool,
     /// Where backups are stored. Empty means `<data folder>/backups`.
     pub backups_dir: PathBuf,
+    /// Closing the window hides it to the tray; servers keep running.
+    pub close_to_tray: bool,
 }
 
 impl Default for AppSettings {
@@ -195,6 +208,21 @@ impl Default for AppSettings {
             check_for_updates: true,
             show_snapshots: false,
             backups_dir: PathBuf::new(),
+            close_to_tray: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_without_close_to_tray_default_to_off() {
+        let s: AppSettings = serde_json::from_str(r#"{"theme":"dark","autoDownloadJava":false}"#).unwrap();
+        assert!(!s.close_to_tray);
+        assert!(!s.auto_download_java);
+        let s: AppSettings = serde_json::from_str(r#"{"closeToTray":true}"#).unwrap();
+        assert!(s.close_to_tray);
     }
 }

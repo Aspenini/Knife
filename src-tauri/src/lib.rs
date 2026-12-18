@@ -2,6 +2,7 @@
 //! only exposes it to the web front end and forwards events.
 
 mod commands;
+mod tray;
 
 use knife_core::Knife;
 use std::sync::Arc;
@@ -37,13 +38,7 @@ pub fn portable_data_dir() -> Option<std::path::PathBuf> {
 
 pub fn run() {
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
@@ -81,6 +76,11 @@ pub fn run() {
             let k = knife.clone();
             tauri::async_runtime::spawn(async move { k.start_background() });
 
+            // A missing tray (some Linux desktops) only disables close-to-tray.
+            if let Err(e) = tray::create(app.handle()) {
+                tracing::warn!("could not create the tray icon: {e}");
+            }
+
             #[cfg(target_os = "macos")]
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("");
@@ -90,7 +90,12 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
-                if state.knife.any_running() {
+                if state.knife.settings().close_to_tray && tray::available(window.app_handle()) {
+                    // Hide instead of quitting; servers keep running and the
+                    // tray brings the window back.
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if state.knife.any_running() {
                     // Never terminate running servers silently: ask the UI first.
                     api.prevent_close();
                     let _ = window.emit("knife://close-requested", ());
@@ -101,6 +106,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Knife")
         .run(|app, event| {
+            // Clicking the Dock icon brings back a window hidden to the tray.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event {
+                tray::show_main(app);
+            }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
                 // Exits requested by the OS/session end while servers run: stop them first.
                 let state = app.state::<AppState>();

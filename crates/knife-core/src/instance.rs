@@ -257,7 +257,7 @@ impl Instance {
             Ok(c) => c,
             Err(e) => {
                 let msg = if e.kind() == std::io::ErrorKind::NotFound {
-                    format!("Java was not found at {}", plan.program.display())
+                    format!("{} was not found", plan.program.display())
                 } else {
                     format!("Could not start the server: {e}")
                 };

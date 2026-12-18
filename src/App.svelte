@@ -69,7 +69,7 @@
                 <Players {server} />
               {:else if app.view === "content" && info?.content}
                 <Content {server} />
-              {:else if app.view === "worlds" && !info?.proxy}
+              {:else if app.view === "worlds" && info?.worlds}
                 <Worlds {server} />
               {:else if app.view === "backups"}
                 <Backups {server} />

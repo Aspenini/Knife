@@ -18,6 +18,8 @@
   let { server }: { server: ServerConfig } = $props();
 
   const proxy = $derived(app.kindInfo(server.kind)?.proxy ?? false);
+  // Picking worlds needs the world list, which Knife only keeps for some server types.
+  const worldsTab = $derived(app.kindInfo(server.kind)?.worlds ?? false);
   const status = $derived(app.runtimes[server.id]?.status ?? "stopped");
   const stopped = $derived(status === "stopped" || status === "crashed");
   const finished = $derived(Object.values(app.tasks).filter((t) => t.serverId === server.id && t.state !== "running").length);
@@ -68,7 +70,7 @@
     createError = null;
     picked = [];
     creating = true;
-    if (!proxy) {
+    if (worldsTab) {
       worlds = await api.worlds(server.id).catch(() => null);
       picked = worlds?.worlds.filter((w) => w.active && w.generated).map((w) => w.name) ?? [];
     }
@@ -263,7 +265,7 @@
 </div>
 
 <Dialog bind:open={creating} title="Back up now" width="w-[460px]">
-  {#if !proxy}
+  {#if worldsTab}
     <div class="mb-3">
       <Segmented
         bind:value={scopeMode}

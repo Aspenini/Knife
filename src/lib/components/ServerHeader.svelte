@@ -39,7 +39,7 @@
     if (info?.proxy) t.push({ value: "network", label: "Network" });
     t.push({ value: "players", label: "Players" });
     if (info?.content) t.push({ value: "content", label: info.content === "mods" ? "Mods" : "Plugins" });
-    if (!info?.proxy) t.push({ value: "worlds", label: "Worlds" });
+    if (info?.worlds) t.push({ value: "worlds", label: "Worlds" });
     t.push({ value: "backups", label: "Backups" }, { value: "files", label: "Files" }, { value: "settings", label: "Settings" });
     return t;
   });

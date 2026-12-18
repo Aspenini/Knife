@@ -60,6 +60,7 @@ pub fn build_args(cfg: &ServerConfig, java: &JavaRuntime) -> Vec<String> {
             args.push("-jar".into());
             args.push(file.clone());
         }
+        LaunchTarget::Native { .. } => return cfg.server_args.clone(),
         LaunchTarget::ArgsFile { file } => {
             // Args files are platform specific; switch if the server folder moved between systems.
             let file = if cfg!(windows) { file.replace("unix_args.txt", "win_args.txt") } else { file.replace("win_args.txt", "unix_args.txt") };
@@ -117,12 +118,10 @@ impl Knife {
         if !cfg.path.is_dir() {
             return Err(Error::Other(format!("The server folder {} no longer exists.", cfg.path.display())));
         }
-        if !cfg.kind.is_proxy() && !config::eula_accepted(&cfg.path) {
+        if cfg.kind.needs_eula() && !config::eula_accepted(&cfg.path) {
             return Err(Error::EulaNotAccepted);
         }
-        let launch_file = match &cfg.launch {
-            LaunchTarget::Jar { file } | LaunchTarget::ArgsFile { file } => cfg.path.join(file),
-        };
+        let launch_file = cfg.path.join(cfg.launch.file());
         if !launch_file.is_file() && !matches!(cfg.launch, LaunchTarget::ArgsFile { .. }) {
             return Err(Error::Other(format!("The server software ({}) is missing. Reinstall it from Settings, then Software.", launch_file.file_name().unwrap_or_default().to_string_lossy())));
         }
@@ -152,20 +151,34 @@ impl Knife {
             }
         }
 
-        let java = self.java_for(&cfg, &format!("Java for {}", cfg.name)).await?;
         let max_players = if cfg.kind.is_proxy() {
             None
+        } else if cfg.kind == crate::ServerKind::Pumpkin {
+            config::pumpkin::max_players(&cfg.path)
         } else {
             config::read_properties(&cfg.path).ok().and_then(|p| p.get("max-players").and_then(|v| v.parse().ok()))
         };
-        let plan = LaunchPlan {
-            program: java.path.clone(),
-            args: build_args(&cfg, &java),
-            cwd: cfg.path.clone(),
-            stop_command: cfg.kind.stop_command().into(),
-            java_label: format!("Java {} ({})", java.version, java.path.display()),
-            port,
-            max_players,
+        let plan = if let LaunchTarget::Native { .. } = &cfg.launch {
+            LaunchPlan {
+                program: launch_file.clone(),
+                args: cfg.server_args.clone(),
+                cwd: cfg.path.clone(),
+                stop_command: cfg.kind.stop_command().into(),
+                java_label: format!("{} {} (native)", cfg.kind.name(), cfg.version),
+                port,
+                max_players,
+            }
+        } else {
+            let java = self.java_for(&cfg, &format!("Java for {}", cfg.name)).await?;
+            LaunchPlan {
+                program: java.path.clone(),
+                args: build_args(&cfg, &java),
+                cwd: cfg.path.clone(),
+                stop_command: cfg.kind.stop_command().into(),
+                java_label: format!("Java {} ({})", java.version, java.path.display()),
+                port,
+                max_players,
+            }
         };
         let exit = inst.start(plan)?;
         let me = self.clone();

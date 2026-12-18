@@ -7,6 +7,7 @@ Knife is a modern replacement for [Fork](https://github.com/ForkGG/Fork), and it
 ## Features
 
 - **Server software:** Vanilla, Paper, Purpur, Spigot (built with BuildTools), Fabric, Forge and NeoForge, plus the Velocity, Waterfall and BungeeCord proxies. Downloads come from each project's official API and are checked against the published SHA-1, SHA-256 or MD5 when one exists.
+- **Pumpkin (experimental):** [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) is a Minecraft server written in Rust. It runs as a native program, so it needs no Java and no EULA file. Knife lists Pumpkin's versioned GitHub releases (not the rolling `nightly` and `canary` builds), downloads the executable for your operating system and processor (Windows, Linux and macOS on x86-64 and ARM64; the baseline x86-64 build, not the AVX2 `v3` one), and checks it against the release's `checksums.sha256` and GitHub's own SHA-256 digest. Settings edits `pumpkin.toml` (port, bind address, MOTD, max players, difficulty, game mode, seed, world folder, view distance, whitelist, online mode, resource pack and more), keeping its comments and every key Knife doesn't show. New Pumpkin servers start with telemetry and the Bedrock listener turned off; both can be turned on under Settings, then Network. Console, start/stop, players (lists in `data/`), backups, the server icon and proxy forwarding (Velocity or BungeeCord) work as for the Java servers. Pumpkin folders can be imported.
 - **Java:** finds installed runtimes, picks one that suits the Minecraft version, and downloads Eclipse Temurin when nothing suitable is installed.
 - **Lifecycle:** create, import, duplicate, rename, reorder and delete servers, and run several at once. Start, graceful stop, restart and force stop. Restart after a crash (capped, and never for startup failures), start with Knife, and daily start/stop/restart/backup schedules with in-game warnings.
 - **Console:** live output with ANSI colours, command history, search (Ctrl+F) and quick commands. Shows uptime, CPU, memory and player count. When a server fails to start or crashes, Knife explains why (EULA, wrong Java, port in use, out of memory, locked world, broken mod) and suggests a fix.
@@ -19,6 +20,7 @@ Knife is a modern replacement for [Fork](https://github.com/ForkGG/Fork), and it
 - **Modpacks:** import a Modrinth `.mrpack` (pick it or drag it onto the window). Knife works out the Minecraft version and loader, installs the right server software, and downloads the pack's server-side files in parallel, verifying each one's hash. Client-only mods are left out. Many packs mark every mod as server-side, so Knife also checks each file (including jars bundled in the pack) against Modrinth's own project data and unticks the ones Modrinth lists as client-only. Files that don't say whether they work on a server are flagged, and you can include or exclude any file before installing. `overrides/` and then `server-overrides/` are applied; `client-overrides/` is skipped. Unsafe paths, links and oversized archives are rejected. A failed or cancelled install leaves nothing behind.
 - **Apply a modpack to an existing server:** under Mods, *Apply modpack* compares a `.mrpack` with the server and shows which mods it would change to the pack's version, which it would add, and which already match. Use it to undo mod updates so the server matches players' clients again, or to move to a new pack version. Mods the pack doesn't have are kept unless you choose to remove them, and the pack's config files are applied only if you ask. Everything is downloaded before anything on the server changes, replaced jars go to the trash, and packs for another loader or Minecraft version are refused.
 - **Proxy networks:** attach Knife servers or external addresses to a Velocity/BungeeCord/Waterfall proxy and set the try order. Knife configures modern (Velocity secret) or legacy forwarding on the backends and binds them to localhost. Starting a proxy starts its backends first.
+- **Tray:** a tray icon shows the window, lists the servers that are running and quits Knife (asking first when servers are running). Turn on *Close button minimizes to tray* in Settings to keep Knife and its servers running in the background when the window is closed.
 - **Fork import:** reads Fork's `entities.json` and imports servers in place, carrying over memory, Java path, startup parameters, start-with-Fork and schedules. Fork 2's database is detected, but its servers have to be imported by folder.
 
 Everything runs locally. There are no accounts and no Knife servers. The only network traffic goes to the official download APIs, Mojang (player UUID lookups), Modrinth/Hangar (content) and GitHub (checking for a new Knife release, which you can turn off in Settings).
@@ -90,6 +92,8 @@ KNIFE_E2E=1 KNIFE_E2E_KIND=fabric KNIFE_E2E_VERSION=1.21.4 cargo test -p knife-c
 KNIFE_E2E=1 cargo test -p knife-core --test e2e_network -- --nocapture
 # several worlds and backups on one server (Paper by default; KNIFE_E2E_KIND to change):
 KNIFE_E2E=1 cargo test -p knife-core --test e2e_worlds -- --nocapture
+# download Pumpkin for this computer from GitHub, configure it, boot it and stop it:
+KNIFE_E2E=1 cargo test -p knife-core --test e2e_pumpkin -- --nocapture
 # install a popular Hangar plugin on Paper and check that it loads:
 KNIFE_E2E=1 cargo test -p knife-core --test e2e_content -- --nocapture
 # install and boot a real modpack:
@@ -116,22 +120,6 @@ Code signing for Windows (Authenticode) and macOS (Developer ID plus notarizatio
 
 The bundle identifier is `app.knife.manager`. Changing it after release moves the app's data folder.
 
-## Experimental native frontend
-
-`crates/knife-native` is an experiment towards replacing the Tauri frontend with a native one built on [Rune](https://github.com/anomalyco/rune), a GPU-rendered Rust UI (pre-release, used as a pinned git revision). It calls `knife-core` directly in the same process, with no IPC or web view. It covers what the Tauri app does: creating servers, importing modpacks, folders and Fork servers, the console, players, plugins and mods, proxy networks, worlds, backups, files, per-server and app settings, Java runtimes, tasks and the release check. Differences: servers are reordered from their right-click menu instead of by dragging, and the server icon can be set or removed but is not previewed.
-
-```sh
-cargo run -p knife-native
-# headless screenshots; --list-scenes shows the others (settings, players, worlds, create, ...):
-cargo run -p knife-native -- --snap target/knife-native.png --scene demo --theme dark
-# tests, including one that drives a real Vanilla server through the UI:
-KNIFE_E2E=1 cargo test -p knife-native
-# a release build to hand out, without Rune's headless tooling:
-cargo build --release -p knife-native --no-default-features
-```
-
-It uses the same data folder as the Tauri app (or `KNIFE_DATA_DIR`). Don't run both at once. Scenes other than `demo` add offline demo servers to the data folder, so render them with `KNIFE_DATA_DIR` set to a scratch folder.
-
 ## Where things live
 
 | | Windows | macOS | Linux |
@@ -151,6 +139,7 @@ Knife writes its JSON files atomically and moves corrupt files aside instead of 
 - Quilt modpacks aren't supported, because Knife has no Quilt server type.
 - The Modrinth check only knows about mods published on Modrinth. A client-only mod bundled from elsewhere can still stop a modded server from starting; Knife then names the mod in the crash message so you can disable it in Mods.
 - Modded servers (Fabric, Forge, NeoForge) run on exactly the Java version Mojang ships for their Minecraft release, because many mods refuse newer Java.
+- Pumpkin is early software: many vanilla features are missing, and each release supports one Minecraft version (the tag `0.3.0+26.4-26.70` is Pumpkin 0.3.0 for Java Edition 26.4). It can't run Bukkit/Paper plugins or mods, and Knife doesn't install Pumpkin's own plugins, so there is no Plugins tab. There is no Worlds tab either: choose the world folder and seed under Settings, then World, and use Files for anything else. Game rules are changed with the `gamerule` command. Pumpkin's releases have no build for Intel Macs since 0.2.0, so Knife offers no versions there, and the musl Linux builds aren't used.
 
 ## License
 

@@ -50,7 +50,7 @@
   ]);
   const nameTaken = $derived(app.servers.some((s) => s.name.toLowerCase() === name.trim().toLowerCase()));
   const canCreate = $derived(
-    !!name.trim() && !nameTaken && !!version && (!info?.hasLoaderVersions || !!loader) && (info?.proxy || eula) && !creating,
+    !!name.trim() && !nameTaken && !!version && (!info?.hasLoaderVersions || !!loader) && (info?.eula === false || eula) && !creating,
   );
 
   function defaultName(k: KindInfo | undefined, v: string) {
@@ -190,7 +190,7 @@
         <Input bind:value={name} invalid={nameTaken} oninput={() => (nameTouched = true)} />
       </label>
       <div>
-        <span class="mb-1 block text-[12px] text-fg-3">{kind === "bungeecord" ? "Build" : info?.proxy ? "Version" : "Minecraft version"}</span>
+        <span class="mb-1 block text-[12px] text-fg-3">{kind === "bungeecord" ? "Build" : info?.proxy || info?.java === false ? "Version" : "Minecraft version"}</span>
         <SearchSelect bind:value={version} items={versions} loading={loadingVersions} placeholder="Select a version" disabled={kind === "bungeecord"} />
       </div>
       {#if info?.hasLoaderVersions}
@@ -203,20 +203,33 @@
         <span class="mb-1 block text-[12px] text-fg-3">Port</span>
         <Input type="number" min="1" max="65535" bind:value={port} />
       </label>
-      <div class="col-span-2">
-        <div class="mb-1 flex justify-between text-[12px]">
-          <span class="text-fg-3">Memory</span>
-          <span class="tabular-nums">{memory(memoryMb)}</span>
+      {#if info?.java ?? true}
+        <div class="col-span-2">
+          <div class="mb-1 flex justify-between text-[12px]">
+            <span class="text-fg-3">Memory</span>
+            <span class="tabular-nums">{memory(memoryMb)}</span>
+          </div>
+          <input type="range" min="512" max={maxMb} step="512" bind:value={memoryMb} class="w-full accent-[var(--accent)]" />
         </div>
-        <input type="range" min="512" max={maxMb} step="512" bind:value={memoryMb} class="w-full accent-[var(--accent)]" />
-      </div>
+      {/if}
     </div>
 
     {#if kind === "spigot"}
       <div class="text-[12px] text-fg-3">Spigot is compiled from source with BuildTools on first setup. This takes a few minutes.</div>
     {/if}
 
-    {#if !info?.proxy}
+    {#if kind === "pumpkin"}
+      <div class="text-[12px] text-fg-3">
+        Pumpkin is a native server in early development: it needs no Java, but many vanilla features are missing and Java plugins and mods do not
+        run on it. Knife downloads the release for this computer from
+        <button type="button" class="inline-flex items-center gap-0.5 text-accent hover:underline" onclick={() => openUrl("https://github.com/Pumpkin-MC/Pumpkin")}>
+          Pumpkin's GitHub <ExternalLink class="size-3" />
+        </button>
+        and verifies its checksum.
+      </div>
+    {/if}
+
+    {#if info?.eula !== false}
       <label class="flex cursor-pointer items-start gap-2.5 rounded border border-line bg-surface-2 p-3 text-[12.5px]">
         <input type="checkbox" bind:checked={eula} class="mt-0.5 accent-[var(--accent)]" />
         <span class="text-fg-2">

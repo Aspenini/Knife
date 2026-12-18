@@ -2,6 +2,7 @@
 
 pub mod gamerules;
 pub mod properties;
+pub mod pumpkin;
 pub mod schema;
 pub mod yaml_edit;
 

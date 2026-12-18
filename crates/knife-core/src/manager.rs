@@ -374,6 +374,8 @@ impl Knife {
     pub fn server_port(&self, cfg: &ServerConfig) -> Option<u16> {
         if cfg.kind.is_proxy() {
             proxy::proxy_port(cfg.kind, &cfg.path)
+        } else if cfg.kind == ServerKind::Pumpkin {
+            Some(config::pumpkin::port(&cfg.path))
         } else {
             config::read_properties(&cfg.path).ok()?.get("server-port")?.trim().parse().ok().or(Some(25565))
         }
@@ -533,10 +535,16 @@ impl Knife {
         task: &TaskHandle,
     ) -> Result<()> {
         tokio::fs::create_dir_all(dir).await?;
-        task.stage("Checking Java");
-        let jreq = self.catalog.java_requirement(req.kind, &req.version).await;
-        let java = match &req.java {
-            Some(JavaChoice::Custom { path }) => {
+        // Native servers (Pumpkin) need no Java at all.
+        let jreq = if req.kind.uses_java() {
+            task.stage("Checking Java");
+            Some(self.catalog.java_requirement(req.kind, &req.version).await)
+        } else {
+            None
+        };
+        let java = match (&req.java, jreq) {
+            (_, None) => None,
+            (Some(JavaChoice::Custom { path }), Some(jreq)) => {
                 let p = path.clone();
                 let rt = tokio::task::spawn_blocking(move || java::probe(&p))
                     .await
@@ -545,10 +553,11 @@ impl Knife {
                 if !jreq.accepts(rt.major) {
                     return Err(Error::validation("Java", format!("Java {} cannot run Minecraft {}; it needs Java {}", rt.major, req.version, jreq.min)));
                 }
-                rt
+                Some(rt)
             }
-            _ => self.ensure_java(jreq, task).await?,
+            (_, Some(jreq)) => Some(self.ensure_java(jreq, task).await?),
         };
+        let java_path = java.as_ref().map(|j| j.path.clone()).unwrap_or_default();
         task.check()?;
         // Modpacks name the bare Forge version; Knife's Forge installer wants "<mc>-<forge>".
         let mut loader = req.loader.clone();
@@ -572,7 +581,7 @@ impl Knife {
         let outcome = self
             .catalog
             .install(
-                InstallRequest { kind: req.kind, version: &req.version, loader: loader.as_deref(), dir, java: &java.path, work_dir: &work },
+                InstallRequest { kind: req.kind, version: &req.version, loader: loader.as_deref(), dir, java: &java_path, work_dir: &work },
                 task,
             )
             .await?;
@@ -584,6 +593,8 @@ impl Knife {
         task.set_cancellable(false);
         if req.kind.is_proxy() {
             proxy::initialize(req.kind, dir, port)?;
+        } else if req.kind == ServerKind::Pumpkin {
+            config::pumpkin::initialize(dir, port, name)?;
         } else {
             let mut props = config::read_properties(dir)?;
             props.set("server-port", &port.to_string());
@@ -618,7 +629,7 @@ impl Knife {
             restart_on_crash: true,
             schedule: Vec::new(),
             network: req.kind.is_proxy().then(NetworkSettings::default),
-            java_major: Some(jreq.min),
+            java_major: jreq.map(|j| j.min),
             created_at: chrono::Utc::now(),
             imported: false,
             order,
@@ -638,19 +649,22 @@ impl Knife {
         let me = self.clone();
         tokio::spawn(async move {
             let r = async {
-                let jreq = me.catalog.java_requirement(cfg.kind, &version).await;
-                let java = me.ensure_java(jreq, &task).await?;
+                let jreq = if cfg.kind.uses_java() { Some(me.catalog.java_requirement(cfg.kind, &version).await) } else { None };
+                let java_path = match jreq {
+                    Some(jreq) => me.ensure_java(jreq, &task).await?.path,
+                    None => PathBuf::new(),
+                };
                 let work = me.paths.cache_dir();
                 tokio::fs::create_dir_all(&work).await?;
                 let outcome = me
                     .catalog
-                    .install(InstallRequest { kind: cfg.kind, version: &version, loader: loader.as_deref(), dir: &cfg.path, java: &java.path, work_dir: &work }, &task)
+                    .install(InstallRequest { kind: cfg.kind, version: &version, loader: loader.as_deref(), dir: &cfg.path, java: &java_path, work_dir: &work }, &task)
                     .await?;
                 me.modify(id, |c| {
                     c.version = version.clone();
                     c.build = outcome.build.clone();
                     c.launch = outcome.launch.clone();
-                    c.java_major = Some(jreq.min);
+                    c.java_major = jreq.map(|j| j.min);
                     Ok(())
                 })?;
                 Ok(())
@@ -687,9 +701,7 @@ impl Knife {
         let launch = req.launch.clone().or_else(|| import::detect(&req.path).launch);
         let launch_exists = launch
             .as_ref()
-            .map(|l| match l {
-                LaunchTarget::Jar { file } | LaunchTarget::ArgsFile { file } => req.path.join(file).is_file(),
-            })
+            .map(|l| req.path.join(l.file()).is_file())
             .unwrap_or(false);
         if !launch_exists && !req.install_software {
             return Err(Error::Other("No server software was found in this folder. Enable \"Download server software\" to install it.".into()));
@@ -877,6 +889,8 @@ impl Knife {
                 let port = me.next_free_port(me.server_port(&src).unwrap_or(src.kind.default_port()) + 1);
                 if cfg.kind.is_proxy() {
                     proxy::set_proxy_port(cfg.kind, &dest, port)?;
+                } else if cfg.kind == ServerKind::Pumpkin {
+                    config::pumpkin::set_port(&dest, port)?;
                 } else {
                     let mut props = config::read_properties(&dest)?;
                     props.set("server-port", &port.to_string());
@@ -924,10 +938,15 @@ impl Knife {
     pub async fn overview(&self, id: ServerId) -> Result<Overview> {
         let cfg = self.server(id)?;
         let port = self.server_port(&cfg);
-        let ip = config::read_properties(&cfg.path).ok().and_then(|p| p.get("server-ip").map(str::to_string)).filter(|s| !s.is_empty());
+        let ip = if cfg.kind == ServerKind::Pumpkin {
+            config::pumpkin::bind_ip(&cfg.path)
+        } else {
+            config::read_properties(&cfg.path).ok().and_then(|p| p.get("server-ip").map(str::to_string)).filter(|s| !s.is_empty())
+        };
         let path = cfg.path.clone();
         let disk_bytes = tokio::task::spawn_blocking(move || files::dir_size(&path)).await.unwrap_or(0);
         let (java, java_requirement) = match &cfg.jvm.java {
+            _ if !cfg.kind.uses_java() => (None, None),
             JavaChoice::Custom { path } => (java::probe(path), None),
             JavaChoice::Auto => {
                 let req = match cfg.java_major {
@@ -942,7 +961,7 @@ impl Knife {
             port,
             address: format!("{}:{}", ip.unwrap_or_else(|| "localhost".into()), port.unwrap_or(25565)),
             disk_bytes,
-            eula_accepted: cfg.kind.is_proxy() || config::eula_accepted(&cfg.path),
+            eula_accepted: !cfg.kind.needs_eula() || config::eula_accepted(&cfg.path),
             java,
             java_requirement,
             has_icon: cfg.path.join("server-icon.png").is_file(),
@@ -960,6 +979,10 @@ impl Knife {
         if cfg.kind.is_proxy() {
             return Err(Error::Unsupported("Proxies do not use server.properties".into()));
         }
+        if cfg.kind == ServerKind::Pumpkin {
+            let (exists, values) = config::pumpkin::values(&cfg.path)?;
+            return Ok(PropertiesView { exists, values, fields: config::pumpkin::fields(), secret_keys: Vec::new() });
+        }
         let props = config::read_properties(&cfg.path)?;
         let values = props.entries();
         let secret_keys = values.keys().filter(|k| schema::is_secret_key(k)).cloned().collect();
@@ -974,10 +997,17 @@ impl Knife {
                 return Err(Error::validation("Port", format!("{port} is already used by {}", other.name)));
             }
         }
+        if cfg.kind == ServerKind::Pumpkin {
+            return config::pumpkin::update(&cfg.path, &changes);
+        }
         config::update_properties(&cfg.path, &cfg.version, &changes)
     }
 
     fn world_dir(&self, cfg: &ServerConfig) -> (String, PathBuf) {
+        if cfg.kind == ServerKind::Pumpkin {
+            let name = config::pumpkin::level_name(&cfg.path);
+            return (name.clone(), cfg.path.join(name));
+        }
         let name = config::read_properties(&cfg.path).ok().and_then(|p| p.get("level-name").map(str::to_string)).unwrap_or_else(|| "world".into());
         (name.clone(), cfg.path.join(name))
     }
@@ -1043,13 +1073,22 @@ impl Knife {
 
     pub fn set_server_icon(&self, id: ServerId, source: &Path) -> Result<()> {
         let bytes = std::fs::read(source)?;
-        config::set_server_icon(&self.server(id)?.path, &bytes)
+        let cfg = self.server(id)?;
+        config::set_server_icon(&cfg.path, &bytes)?;
+        if cfg.kind == ServerKind::Pumpkin {
+            config::pumpkin::set_favicon(&cfg.path, Some("server-icon.png"))?;
+        }
+        Ok(())
     }
 
     pub fn remove_server_icon(&self, id: ServerId) -> Result<()> {
-        let p = self.server(id)?.path.join("server-icon.png");
+        let cfg = self.server(id)?;
+        let p = cfg.path.join("server-icon.png");
         if p.exists() {
             std::fs::remove_file(p)?;
+        }
+        if cfg.kind == ServerKind::Pumpkin {
+            config::pumpkin::set_favicon(&cfg.path, None)?;
         }
         Ok(())
     }
@@ -1080,9 +1119,8 @@ impl Knife {
 
     pub fn players(&self, id: ServerId) -> Result<PlayersView> {
         let cfg = self.server(id)?;
-        let props = config::read_properties(&cfg.path)?;
         let inst = self.instance(id);
-        let dir = &cfg.path;
+        let dir = &Self::players_dir(&cfg);
         let lists = !cfg.kind.is_proxy();
         let read = |k| if lists { players::read_list(dir, k).unwrap_or_default() } else { Vec::new() };
         Ok(PlayersView {
@@ -1092,10 +1130,31 @@ impl Knife {
             banned: read(ListKind::BannedPlayers),
             banned_ips: read(ListKind::BannedIps),
             known: if lists { players::known_players(dir) } else { Vec::new() },
-            online_mode: props.get("online-mode").map(|v| v != "false").unwrap_or(true),
-            whitelist_enabled: props.get("white-list").map(|v| v == "true").unwrap_or(false),
+            online_mode: Self::online_mode(&cfg),
+            whitelist_enabled: if cfg.kind == ServerKind::Pumpkin {
+                config::pumpkin::whitelist_enabled(&cfg.path)
+            } else {
+                config::read_properties(&cfg.path)?.get("white-list").map(|v| v == "true").unwrap_or(false)
+            },
             running: inst.status() == Status::Running,
         })
+    }
+
+    /// Folder holding `ops.json`, `whitelist.json` and the ban lists.
+    fn players_dir(cfg: &ServerConfig) -> PathBuf {
+        if cfg.kind == ServerKind::Pumpkin {
+            cfg.path.join(config::pumpkin::DATA_DIR)
+        } else {
+            cfg.path.clone()
+        }
+    }
+
+    fn online_mode(cfg: &ServerConfig) -> bool {
+        if cfg.kind == ServerKind::Pumpkin {
+            config::pumpkin::online_mode(&cfg.path)
+        } else {
+            config::read_properties(&cfg.path).ok().and_then(|p| p.get("online-mode").map(|v| v != "false")).unwrap_or(true)
+        }
     }
 
     /// Add or remove a player (or IP) from a list.
@@ -1125,20 +1184,22 @@ impl Knife {
         if inst.status().is_active() {
             return Err(Error::Other("Wait until the server has finished starting or stopping.".into()));
         }
+        let dir = Self::players_dir(&cfg);
         if add {
+            std::fs::create_dir_all(&dir)?;
             if kind == ListKind::BannedIps {
-                players::add(&cfg.path, kind, None, Some(&key), reason.as_deref())?;
+                players::add(&dir, kind, None, Some(&key), reason.as_deref())?;
             } else {
-                let online_mode = config::read_properties(&cfg.path)?.get("online-mode").map(|v| v != "false").unwrap_or(true);
-                let known = players::known_players(&cfg.path).into_iter().find(|u| u.name.eq_ignore_ascii_case(&key));
+                let online_mode = Self::online_mode(&cfg);
+                let known = players::known_players(&dir).into_iter().find(|u| u.name.eq_ignore_ascii_case(&key));
                 let profile = match known {
                     Some(u) => players::Profile { uuid: u.uuid, name: u.name },
                     None => players::resolve(&self.http, &key, online_mode).await?,
                 };
-                players::add(&cfg.path, kind, Some(&profile), None, reason.as_deref())?;
+                players::add(&dir, kind, Some(&profile), None, reason.as_deref())?;
             }
         } else {
-            players::remove(&cfg.path, kind, &key)?;
+            players::remove(&dir, kind, &key)?;
         }
         self.bus.emit(Event::PlayersChanged { id });
         Ok(())
