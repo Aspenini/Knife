@@ -459,6 +459,16 @@ async fn add_local_content(s: State<'_, AppState>, id: ServerId, paths: Vec<Path
     blocking(move || k.add_local_content(id, &paths)).await
 }
 
+#[tauri::command]
+async fn preview_apply_modpack(s: State<'_, AppState>, id: ServerId, path: PathBuf) -> R<content::pack::ApplyPreview> {
+    s.knife.preview_apply_modpack(id, path).await
+}
+
+#[tauri::command]
+async fn apply_modpack(s: State<'_, AppState>, id: ServerId, request: content::pack::ApplyModpack) -> R<Uuid> {
+    s.knife.apply_modpack(id, request)
+}
+
 // -- networks --------------------------------------------------------------
 
 #[tauri::command]
@@ -644,6 +654,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         set_content_enabled,
         remove_content,
         add_local_content,
+        preview_apply_modpack,
+        apply_modpack,
         get_network,
         set_network,
         set_proxy_port,

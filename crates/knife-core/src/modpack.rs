@@ -286,12 +286,12 @@ fn entries_under(archive: &mut zip::ZipArchive<std::fs::File>, prefix: &str) -> 
     Ok(out)
 }
 
-fn is_jar(p: &Path) -> bool {
+pub(crate) fn is_jar(p: &Path) -> bool {
     p.extension().map(|x| x.eq_ignore_ascii_case("jar")).unwrap_or(false)
 }
 
 /// A relative path as a `/`-separated key, matching manifest paths.
-fn rel_key(p: &Path) -> String {
+pub(crate) fn rel_key(p: &Path) -> String {
     p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
@@ -477,42 +477,97 @@ pub async fn check_with_modrinth(http: &Http, info: &mut ModpackInfo) {
 /// `server-overrides/`. `excluded` lists manifest paths the user turned off.
 /// Progress: downloads take the first 85%, extraction the rest.
 pub async fn install(http: &Http, pack: &Path, dir: &Path, excluded: &HashSet<String>, task: &TaskHandle) -> Result<()> {
-    let pack = pack.to_path_buf();
-    let index = {
-        let p = pack.clone();
-        tokio::task::spawn_blocking(move || open(&p).and_then(|mut a| read_index(&mut a)))
-            .await
-            .map_err(|e| Error::other(e.to_string()))??
-    };
+    let index = read_pack_index(pack).await?;
+    let jobs = server_downloads(&index, |f| !excluded.contains(&f.path))
+        .into_iter()
+        .map(|(f, rel)| Download::new(f, dir.join(rel)))
+        .collect();
+    download_all(http, jobs, task, 0.85).await?;
 
-    // 1. Downloads.
-    let mut jobs = Vec::new();
+    // Overrides, then server overrides (later layers win). client-overrides are ignored.
+    task.stage("Applying modpack files");
+    let (pack, dest, skip, progress) = (pack.to_path_buf(), dir.to_path_buf(), excluded.clone(), task.clone());
+    // Bundled jars the user excluded are not extracted.
+    tokio::task::spawn_blocking(move || extract_overrides(&pack, &dest, |key| !skip.contains(key), &progress, 0.85, 0.15))
+        .await
+        .map_err(|e| Error::other(e.to_string()))??;
+    Ok(())
+}
+
+/// Read a pack's manifest off the async runtime.
+pub(crate) async fn read_pack_index(pack: &Path) -> Result<Index> {
+    let p = pack.to_path_buf();
+    tokio::task::spawn_blocking(move || open(&p).and_then(|mut a| read_index(&mut a)))
+        .await
+        .map_err(|e| Error::other(e.to_string()))?
+}
+
+/// Paths (as `/`-separated keys) of every file in `overrides/` and `server-overrides/`.
+pub(crate) fn override_keys(pack: &Path) -> Result<Vec<String>> {
+    let mut archive = open(pack)?;
+    let mut keys: Vec<String> = entries_under(&mut archive, "overrides/")?
+        .into_iter()
+        .chain(entries_under(&mut archive, "server-overrides/")?)
+        .map(|(_, rel, _)| rel_key(&rel))
+        .collect();
+    keys.sort();
+    keys.dedup();
+    Ok(keys)
+}
+
+/// The manifest's downloads a server gets: not client-only, with a safe path, a
+/// checksum and HTTPS links, each path once. `keep` filters further.
+pub(crate) fn server_downloads(index: &Index, keep: impl Fn(&IndexFile) -> bool) -> Vec<(&IndexFile, PathBuf)> {
     let mut seen = HashSet::new();
+    let mut out = Vec::new();
     for f in &index.files {
-        if f.server_support() == ServerSupport::Unsupported || excluded.contains(&f.path) {
+        if f.server_support() == ServerSupport::Unsupported || !keep(f) {
             continue;
         }
         let Ok(rel) = safe_relative(&f.path) else { continue };
-        let Some(checksum) = f.checksum() else { continue };
-        if f.downloads.is_empty() || f.downloads.iter().any(|u| !u.starts_with("https://")) || !seen.insert(f.path.to_ascii_lowercase()) {
+        if f.checksum().is_none() || f.downloads.is_empty() || f.downloads.iter().any(|u| !u.starts_with("https://")) {
             continue;
         }
-        jobs.push((dir.join(rel), f.downloads.clone(), checksum, f.file_size.max(1), f.path.clone()));
+        if seen.insert(f.path.to_ascii_lowercase()) {
+            out.push((f, rel));
+        }
     }
-    let total: u64 = jobs.iter().map(|j| j.3).sum::<u64>().max(1);
+    out
+}
+
+/// One manifest file to fetch into `dest`.
+pub(crate) struct Download {
+    dest: PathBuf,
+    urls: Vec<String>,
+    checksum: Checksum,
+    size: u64,
+    name: String,
+}
+
+impl Download {
+    /// `f` must come from [`server_downloads`], which guarantees a checksum.
+    pub(crate) fn new(f: &IndexFile, dest: PathBuf) -> Download {
+        Download { dest, urls: f.downloads.clone(), checksum: f.checksum().expect("checked by server_downloads"), size: f.file_size.max(1), name: f.path.clone() }
+    }
+}
+
+/// Download `jobs` in parallel, each verified against the pack's checksum.
+/// Progress runs from 0 to `span`.
+pub(crate) async fn download_all(http: &Http, jobs: Vec<Download>, task: &TaskHandle, span: f64) -> Result<()> {
+    let total: u64 = jobs.iter().map(|j| j.size).sum::<u64>().max(1);
     let done = Arc::new(AtomicU64::new(0));
     let count = jobs.len();
     task.stage(format!("Downloading {count} modpack file{}", if count == 1 { "" } else { "s" }));
     task.fraction(0.0);
-    let mut stream = futures_util::stream::iter(jobs.into_iter().map(|(dest, urls, checksum, size, name)| {
+    let mut stream = futures_util::stream::iter(jobs.into_iter().map(|job| {
         let child = task.quiet_child();
         let done = done.clone();
         async move {
             let mut last_err = None;
-            for url in &urls {
-                match http.download(url, &dest, Some(&checksum), &child).await {
+            for url in &job.urls {
+                match http.download(url, &job.dest, Some(&job.checksum), &child).await {
                     Ok(()) => {
-                        done.fetch_add(size, Ordering::Relaxed);
+                        done.fetch_add(job.size, Ordering::Relaxed);
                         return Ok(());
                     }
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
@@ -520,6 +575,7 @@ pub async fn install(http: &Http, pack: &Path, dir: &Path, excluded: &HashSet<St
                 }
             }
             let e = last_err.unwrap_or_else(|| Error::other("no download"));
+            let name = job.name;
             Err(match e {
                 Error::ChecksumMismatch { .. } => Error::Install(format!("{name} did not match the checksum in the modpack")),
                 other => Error::Install(format!("Could not download {name}: {other}")),
@@ -528,78 +584,69 @@ pub async fn install(http: &Http, pack: &Path, dir: &Path, excluded: &HashSet<St
     }))
     .buffer_unordered(CONCURRENCY);
     while let Some(r) = stream.next().await {
-        if let Err(e) = r {
-            // Dropping the stream cancels the downloads still running.
-            return Err(e);
-        }
-        task.fraction(0.85 * done.load(Ordering::Relaxed) as f64 / total as f64);
+        // Dropping the stream on an error cancels the downloads still running.
+        r?;
+        task.fraction(span * done.load(Ordering::Relaxed) as f64 / total as f64);
     }
     drop(stream);
-    task.check()?;
+    task.check()
+}
 
-    // 2. Overrides, then server overrides (later layers win). client-overrides are ignored.
-    task.stage("Applying modpack files");
-    let dest = dir.to_path_buf();
-    let skip = excluded.clone();
+/// Extract `overrides/`, then `server-overrides/` (later layers win), into `dest`:
+/// the entries whose key `keep` accepts. Blocking. Progress runs from `from` by `span`.
+pub(crate) fn extract_overrides(pack: &Path, dest: &Path, keep: impl Fn(&str) -> bool, task: &TaskHandle, from: f64, span: f64) -> Result<()> {
     let token = task.token().clone();
-    let progress = task.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let mut archive = open(&pack)?;
-        let layers = [entries_under(&mut archive, "overrides/")?, entries_under(&mut archive, "server-overrides/")?];
-        // Bundled jars the user excluded are not extracted.
-        let layers = layers.map(|l| l.into_iter().filter(|(_, rel, _)| !skip.contains(&rel_key(rel))).collect::<Vec<_>>());
-        let total: u64 = layers.iter().flatten().map(|e| e.2).sum::<u64>().max(1);
-        if total > MAX_EXTRACT_BYTES {
-            return Err(Error::Incompatible("The modpack's bundled files are too large to extract".into()));
-        }
-        let mut written: u64 = 0;
-        for layer in &layers {
-            for (i, rel, _) in layer {
-                if token.is_cancelled() {
-                    return Err(Error::Cancelled);
-                }
-                let target = dest.join(rel);
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                // Never write through something that is not a plain file.
-                if let Ok(meta) = std::fs::symlink_metadata(&target) {
-                    if meta.file_type().is_symlink() || meta.is_dir() {
-                        return Err(Error::Incompatible(format!("Cannot overwrite {} with a modpack file", rel.display())));
-                    }
-                }
-                let entry = archive.by_index(*i).map_err(|e| Error::Incompatible(format!("The modpack archive is damaged: {e}")))?;
-                let mut limited = entry.take(MAX_EXTRACT_BYTES - written + 1);
-                let tmp = target.with_file_name(format!(
-                    "{}.knife-part",
-                    target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-                ));
-                let mut out = std::fs::File::create(&tmp)?;
-                let n = std::io::copy(&mut limited, &mut out);
-                drop(out);
-                let n = match n {
-                    Ok(n) => n,
-                    Err(e) => {
-                        let _ = std::fs::remove_file(&tmp);
-                        return Err(Error::Incompatible(format!("Could not extract {}: {e}", rel.display())));
-                    }
-                };
-                written += n;
-                if written > MAX_EXTRACT_BYTES {
-                    let _ = std::fs::remove_file(&tmp);
-                    return Err(Error::Incompatible("The modpack's bundled files are too large to extract".into()));
-                }
-                if target.exists() {
-                    std::fs::remove_file(&target)?;
-                }
-                std::fs::rename(&tmp, &target)?;
-                progress.fraction(0.85 + 0.15 * (written as f64 / total as f64).min(1.0));
+    let mut archive = open(pack)?;
+    let layers = [entries_under(&mut archive, "overrides/")?, entries_under(&mut archive, "server-overrides/")?];
+    let layers = layers.map(|l| l.into_iter().filter(|(_, rel, _)| keep(&rel_key(rel))).collect::<Vec<_>>());
+    let total: u64 = layers.iter().flatten().map(|e| e.2).sum::<u64>().max(1);
+    if total > MAX_EXTRACT_BYTES {
+        return Err(Error::Incompatible("The modpack's bundled files are too large to extract".into()));
+    }
+    let mut written: u64 = 0;
+    for layer in &layers {
+        for (i, rel, _) in layer {
+            if token.is_cancelled() {
+                return Err(Error::Cancelled);
             }
+            let target = dest.join(rel);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            // Never write through something that is not a plain file.
+            if let Ok(meta) = std::fs::symlink_metadata(&target) {
+                if meta.file_type().is_symlink() || meta.is_dir() {
+                    return Err(Error::Incompatible(format!("Cannot overwrite {} with a modpack file", rel.display())));
+                }
+            }
+            let entry = archive.by_index(*i).map_err(|e| Error::Incompatible(format!("The modpack archive is damaged: {e}")))?;
+            let mut limited = entry.take(MAX_EXTRACT_BYTES - written + 1);
+            let tmp = target.with_file_name(format!(
+                "{}.knife-part",
+                target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            ));
+            let mut out = std::fs::File::create(&tmp)?;
+            let n = std::io::copy(&mut limited, &mut out);
+            drop(out);
+            let n = match n {
+                Ok(n) => n,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(Error::Incompatible(format!("Could not extract {}: {e}", rel.display())));
+                }
+            };
+            written += n;
+            if written > MAX_EXTRACT_BYTES {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(Error::Incompatible("The modpack's bundled files are too large to extract".into()));
+            }
+            if target.exists() {
+                std::fs::remove_file(&target)?;
+            }
+            std::fs::rename(&tmp, &target)?;
+            task.fraction(from + span * (written as f64 / total as f64).min(1.0));
         }
-        Ok(())
-    })
-    .await
-    .map_err(|e| Error::other(e.to_string()))??;
+    }
     Ok(())
 }
 

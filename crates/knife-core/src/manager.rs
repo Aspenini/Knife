@@ -1248,6 +1248,33 @@ impl Knife {
         self.content.remove(&self.server(id)?, key)
     }
 
+    /// Compare a Modrinth modpack with a server's mods: what applying it would
+    /// add, replace or leave as is. Nothing is written.
+    pub async fn preview_apply_modpack(&self, id: ServerId, path: PathBuf) -> Result<content::pack::ApplyPreview> {
+        content::pack::preview(&self.http, &self.content, &self.server(id)?, &path).await
+    }
+
+    /// Make a stopped server's mods match a modpack, as a background task: add the
+    /// pack's missing files and put the pack's version of those that differ.
+    pub fn apply_modpack(self: &Arc<Self>, id: ServerId, req: content::pack::ApplyModpack) -> Result<Uuid> {
+        let cfg = self.server(id)?;
+        self.ensure_stopped(id)?;
+        // Kept from starting while its files are swapped.
+        if !self.busy.lock().unwrap().insert(id) {
+            return Err(Error::Other("Knife is already installing files for this server.".into()));
+        }
+        let name = req.path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "modpack".into());
+        let task = self.tasks.create(format!("Applying {name} to {}", cfg.name), Some(cfg.id));
+        let tid = task.id;
+        let me = self.clone();
+        tokio::spawn(async move {
+            let r = content::pack::apply(&me.http, &me.content, &cfg, &req, &me.paths.temp_dir(), &task).await;
+            me.busy.lock().unwrap().remove(&cfg.id);
+            task.finish(&r);
+        });
+        Ok(tid)
+    }
+
     pub fn add_local_content(&self, id: ServerId, files: &[PathBuf]) -> Result<Vec<String>> {
         let cfg = self.server(id)?;
         files.iter().map(|f| self.content.add_local(&cfg, f)).collect()

@@ -532,3 +532,40 @@ export interface BackupsView {
   running: boolean;
   totalBytes: number;
 }
+
+/** Applying a modpack to an existing server: how a pack file compares with what is installed. */
+export type ApplyAction = "add" | "replace" | "unchanged";
+
+export interface ApplyItem {
+  path: string;
+  title: string | null;
+  size: number;
+  server: ServerSupport;
+  bundled: boolean;
+  action: ApplyAction;
+  replaces: string[];
+  currentVersion: string | null;
+  packVersion: string | null;
+  included: boolean;
+  problem: string | null;
+  clientOnlyOnModrinth: boolean;
+}
+
+export interface ExtraItem {
+  key: string;
+  title: string;
+  version: string | null;
+}
+
+export interface ApplyPreview {
+  name: string;
+  versionId: string;
+  minecraft: string;
+  kind: ServerKind;
+  loader: string | null;
+  items: ApplyItem[];
+  extra: ExtraItem[];
+  configFiles: number;
+  warnings: string[];
+  blocked: string | null;
+}

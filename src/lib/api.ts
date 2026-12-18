@@ -142,6 +142,9 @@ export const api = {
     call<void>("set_content_enabled", { id, key, enabled }),
   removeContent: (id: string, key: string) => call<void>("remove_content", { id, key }),
   addLocalContent: (id: string, paths: string[]) => call<string[]>("add_local_content", { id, paths }),
+  previewApplyModpack: (id: string, path: string) => call<T.ApplyPreview>("preview_apply_modpack", { id, path }),
+  applyModpack: (id: string, request: { path: string; excluded: string[]; overrides: boolean; removeExtra: boolean }) =>
+    call<string>("apply_modpack", { id, request }),
 
   network: (id: string) => call<T.NetworkView>("get_network", { id }),
   setNetwork: (id: string, settings: T.NetworkSettings) => call<string[]>("set_network", { id, settings }),

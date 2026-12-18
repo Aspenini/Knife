@@ -4,6 +4,7 @@
 pub mod hangar;
 pub mod jar;
 pub mod modrinth;
+pub mod pack;
 
 use crate::download::{sha1_file, Checksum, Http};
 use crate::error::{Error, Result};

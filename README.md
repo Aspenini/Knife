@@ -17,6 +17,7 @@ Knife is a modern replacement for [Fork](https://github.com/ForkGG/Fork), and it
 - **Players:** online players, kick, ban/unban (by name or IP), operators, the whitelist and game mode. Changes go through commands while the server runs and straight to the JSON files while it is stopped.
 - **Plugins and mods:** search Modrinth and Hangar for content that matches the server's loader and version. Knife resolves required dependencies, refuses incompatible files, verifies downloads, and supports updates, enable/disable and removal. Local `.jar` files can be added too.
 - **Modpacks:** import a Modrinth `.mrpack` (pick it or drag it onto the window). Knife works out the Minecraft version and loader, installs the right server software, and downloads the pack's server-side files in parallel, verifying each one's hash. Client-only mods are left out. Many packs mark every mod as server-side, so Knife also checks each file (including jars bundled in the pack) against Modrinth's own project data and unticks the ones Modrinth lists as client-only. Files that don't say whether they work on a server are flagged, and you can include or exclude any file before installing. `overrides/` and then `server-overrides/` are applied; `client-overrides/` is skipped. Unsafe paths, links and oversized archives are rejected. A failed or cancelled install leaves nothing behind.
+- **Apply a modpack to an existing server:** under Mods, *Apply modpack* compares a `.mrpack` with the server and shows which mods it would change to the pack's version, which it would add, and which already match. Use it to undo mod updates so the server matches players' clients again, or to move to a new pack version. Mods the pack doesn't have are kept unless you choose to remove them, and the pack's config files are applied only if you ask. Everything is downloaded before anything on the server changes, replaced jars go to the trash, and packs for another loader or Minecraft version are refused.
 - **Proxy networks:** attach Knife servers or external addresses to a Velocity/BungeeCord/Waterfall proxy and set the try order. Knife configures modern (Velocity secret) or legacy forwarding on the backends and binds them to localhost. Starting a proxy starts its backends first.
 - **Fork import:** reads Fork's `entities.json` and imports servers in place, carrying over memory, Java path, startup parameters, start-with-Fork and schedules. Fork 2's database is detected, but its servers have to be imported by folder.
 
@@ -93,6 +94,8 @@ KNIFE_E2E=1 cargo test -p knife-core --test e2e_worlds -- --nocapture
 KNIFE_E2E=1 cargo test -p knife-core --test e2e_content -- --nocapture
 # install and boot a real modpack:
 KNIFE_E2E=1 KNIFE_E2E_MRPACK=/path/to/pack.mrpack cargo test -p knife-core --test e2e modpack -- --nocapture
+# apply a pack to an existing server (real Modrinth files, no server boot):
+KNIFE_E2E=1 cargo test -p knife-core --test e2e_apply_modpack -- --nocapture
 # optionally exclude files, as you would by unticking them:
 #   KNIFE_E2E_EXCLUDE=mods/a.jar,mods/b.jar
 ```

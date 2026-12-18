@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Search, Download, Trash2, RefreshCw, FilePlus, ExternalLink, CircleAlert, Package, ArrowUpCircle } from "@lucide/svelte";
+  import { Search, Download, Trash2, RefreshCw, FilePlus, ExternalLink, CircleAlert, Package, ArrowUpCircle, Layers } from "@lucide/svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { app } from "../state.svelte";
@@ -15,6 +15,7 @@
   import Dialog from "../ui/Dialog.svelte";
   import Spinner from "../ui/Spinner.svelte";
   import { confirm } from "../ui/confirm.svelte";
+  import ApplyModpack from "../dialogs/ApplyModpack.svelte";
   import { bytes, compact, relative } from "../format";
 
   let { server }: { server: ServerConfig } = $props();
@@ -45,6 +46,7 @@
   let plan = $state<InstallPlan | null>(null);
   let planning = $state(false);
   let detailOpen = $state(false);
+  let applyOpen = $state(false);
 
   async function loadInstalled() {
     loadingInstalled = true;
@@ -227,6 +229,9 @@
     />
     <div class="ml-auto flex items-center gap-2">
       {#if tab === "installed"}
+        {#if info?.content === "mods"}
+          <Button size="sm" variant="ghost" onclick={() => (applyOpen = true)} title="Add or change mods to match a Modrinth modpack"><Layers /> Apply modpack</Button>
+        {/if}
         <Button size="sm" variant="ghost" onclick={addFile}><FilePlus /> Add file</Button>
         <Button size="sm" loading={checking} onclick={checkUpdates} disabled={!installed.length}>
           {#if !checking}<RefreshCw />{/if} Check for updates
@@ -386,3 +391,8 @@
     {/if}
   {/snippet}
 </Dialog>
+
+<ApplyModpack bind:open={applyOpen} {server} onapplied={() => {
+  updates = {};
+  loadInstalled();
+}} />

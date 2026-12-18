@@ -108,7 +108,7 @@ impl Knife {
     async fn start_inner(self: Arc<Self>, id: ServerId) -> Result<()> {
         let cfg = self.server(id)?;
         if self.busy.lock().unwrap().contains(&id) {
-            return Err(Error::Other("The server is still being installed.".into()));
+            return Err(Error::Other("Knife is still installing files for this server. Wait until it has finished.".into()));
         }
         let inst = self.instance(id);
         if inst.status().is_active() {
