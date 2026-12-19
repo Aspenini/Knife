@@ -581,3 +581,10 @@ export interface ApplyPreview {
   warnings: string[];
   blocked: string | null;
 }
+
+/** Result of testing a server's port from the internet. */
+export interface PortCheck {
+  ip: string;
+  port: number;
+  reachable: boolean;
+}

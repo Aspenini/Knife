@@ -196,6 +196,11 @@ async fn public_ip(s: State<'_, AppState>, refresh: bool) -> R<String> {
     s.knife.public_ip(refresh).await
 }
 
+#[tauri::command]
+async fn check_port_forward(s: State<'_, AppState>, id: ServerId) -> R<knife_core::netaddr::PortCheck> {
+    s.knife.check_port_forward(id).await
+}
+
 // -- runtime ---------------------------------------------------------------
 
 #[tauri::command]
@@ -613,6 +618,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         change_software,
         server_overview,
         public_ip,
+        check_port_forward,
         start_server,
         stop_server,
         restart_server,

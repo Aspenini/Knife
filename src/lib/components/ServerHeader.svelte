@@ -83,7 +83,7 @@
         <span>{info?.name} {server.version === "latest" ? "" : server.version}</span>
         {#if overview && overview.id === server.id}
           <span>·</span>
-          <AddressMenu {overview} />
+          <AddressMenu {overview} running={status === "running"} pumpkin={server.kind === "pumpkin"} />
         {/if}
       </div>
     </div>

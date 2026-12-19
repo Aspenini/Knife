@@ -3,10 +3,13 @@
 //!
 //! The local address comes from the routing table: a UDP socket is "connected" to a
 //! documentation-only address, which sends nothing. The public address is asked of
-//! a public IP service, only when the user has turned that on.
+//! a public IP service, only when the user has turned that on. The port-forward
+//! check asks ifconfig.co, when the user clicks it, to connect back to this
+//! connection's own address.
 
-use crate::download::Http;
+use crate::download::{Http, USER_AGENT};
 use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -64,6 +67,38 @@ fn parse(text: &str) -> Option<Ipv4Addr> {
     (!ip.is_private() && !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local()).then_some(ip)
 }
 
+/// The result of testing a port from the internet.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PortCheck {
+    /// The public address that was tested.
+    pub ip: String,
+    pub port: u16,
+    /// A TCP connection from outside reached the port.
+    pub reachable: bool,
+}
+
+/// Ask ifconfig.co to open a TCP connection to `port` on this connection's public
+/// IPv4 address. It only ever tests the address the request comes from. Something
+/// must be listening on the port for it to count as reachable.
+pub async fn check_port(port: u16) -> Result<PortCheck> {
+    // Over IPv4, because that's the address a router forwards.
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        .timeout(Duration::from_secs(20))
+        .build()?;
+    let resp = client.get(format!("https://ifconfig.co/port/{port}")).header("Accept", "application/json").send().await?;
+    if resp.status().as_u16() == 429 {
+        return Err(Error::Other("The port checker is busy. Try again in a minute.".into()));
+    }
+    let check: PortCheck = resp.error_for_status()?.json().await?;
+    if check.port != port {
+        return Err(Error::other(format!("The port checker tested port {} instead of {port}.", check.port)));
+    }
+    Ok(check)
+}
+
 /// Whether a server bound to `bind` (its `server-ip`, if any) accepts connections on `ip`.
 pub fn reachable_on(bind: Option<&str>, ip: Ipv4Addr) -> bool {
     match bind.map(str::trim).filter(|b| !b.is_empty()) {
@@ -96,6 +131,12 @@ mod tests {
         assert!(!reachable_on(Some("10.0.0.3"), lan));
     }
 
+    #[test]
+    fn port_check_answer() {
+        let c: PortCheck = serde_json::from_str(r#"{"ip":"203.0.113.7","port":25565,"reachable":false}"#).unwrap();
+        assert_eq!(c, PortCheck { ip: "203.0.113.7".into(), port: 25565, reachable: false });
+    }
+
     /// Asks the real services: `KNIFE_E2E=1 cargo test -p knife-core netaddr`.
     #[tokio::test]
     async fn looks_up_public_address() {
@@ -109,6 +150,15 @@ mod tests {
         }
         let first = public_ipv4(&http, true).await.unwrap();
         assert_eq!(public_ipv4(&http, false).await.unwrap(), first, "cached");
+
+        // Nothing listens on this port, so it can't be reachable.
+        let port = {
+            let l = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let check = check_port(port).await.unwrap();
+        assert!(!check.reachable);
+        assert_eq!(check.ip, first.to_string(), "tests the same address ipify reports");
     }
 
     #[test]

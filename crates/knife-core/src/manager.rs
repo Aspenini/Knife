@@ -947,6 +947,16 @@ impl Knife {
         Ok(crate::netaddr::public_ipv4(&self.http, refresh).await?.to_string())
     }
 
+    /// Test from the internet whether players outside the local network can reach a
+    /// running server (port forwarding). Asks ifconfig.co, so only when clicked.
+    pub async fn check_port_forward(&self, id: ServerId) -> Result<crate::netaddr::PortCheck> {
+        let cfg = self.server(id)?;
+        if self.instance(id).status() != crate::instance::Status::Running {
+            return Err(Error::Other("Start the server first: the check needs it listening on its port.".into()));
+        }
+        crate::netaddr::check_port(self.server_port(&cfg).unwrap_or(25565)).await
+    }
+
     pub async fn overview(&self, id: ServerId) -> Result<Overview> {
         let cfg = self.server(id)?;
         let port = self.server_port(&cfg);
