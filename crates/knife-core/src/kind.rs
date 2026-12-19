@@ -132,8 +132,9 @@ impl ServerKind {
 
     pub fn content(self) -> Option<ContentKind> {
         match self {
-            // Pumpkin's own plugins are not distributed through Modrinth or Hangar.
-            ServerKind::Vanilla | ServerKind::Pumpkin => None,
+            // Pumpkin's plugins (.wasm and native libraries) are added from files:
+            // Modrinth and Hangar don't list them.
+            ServerKind::Vanilla => None,
             ServerKind::Fabric | ServerKind::Forge | ServerKind::NeoForge => Some(ContentKind::Mods),
             _ => Some(ContentKind::Plugins),
         }
@@ -221,8 +222,8 @@ mod tests {
         assert!(ServerKind::ALL.contains(&k));
         assert_eq!(serde_json::to_string(&k).unwrap(), "\"pumpkin\"");
         assert!(!k.is_proxy() && !k.uses_java() && !k.uses_properties() && !k.needs_eula());
-        assert_eq!(k.content(), None);
-        assert_eq!(k.content_dir(), None);
+        assert_eq!(k.content(), Some(ContentKind::Plugins));
+        assert_eq!(k.content_dir(), Some("plugins"));
         assert_eq!(k.stop_command(), "stop");
         assert_eq!(k.default_port(), 25565);
         let info = k.info();

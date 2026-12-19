@@ -23,6 +23,8 @@
   const info = $derived(app.kindInfo(server.kind));
   const noun = $derived(info?.content === "mods" ? "mod" : "plugin");
   const Noun = $derived(info?.content === "mods" ? "Mods" : "Plugins");
+  // Pumpkin's plugins aren't listed anywhere Knife can search: they're added from files.
+  const fileOnly = $derived(server.kind === "pumpkin");
 
   let tab = $state<"installed" | "browse">("installed");
   let installed = $state<InstalledItem[]>([]);
@@ -66,7 +68,7 @@
     loadInstalled();
     api.contentProviders(server.id).then((p) => {
       providers = p;
-      if (!p.includes(provider)) provider = p[0];
+      if (p.length && !p.includes(provider)) provider = p[0];
     });
   });
 
@@ -197,7 +199,10 @@
   }
 
   async function addFile() {
-    const files = await openDialog({ multiple: true, filters: [{ name: "Java archives", extensions: ["jar"] }] });
+    const filters = fileOnly
+      ? [{ name: "Pumpkin plugins", extensions: ["wasm", "dll", "so", "dylib"] }]
+      : [{ name: "Java archives", extensions: ["jar"] }];
+    const files = await openDialog({ multiple: true, filters });
     if (!files) return;
     try {
       await api.addLocalContent(server.id, Array.isArray(files) ? files : [files]);
@@ -208,8 +213,10 @@
   }
 
   function title(i: InstalledItem) {
-    return i.source?.title ?? i.meta.name ?? i.key.replace(/\.jar$/i, "");
+    return i.source?.title ?? i.meta.name ?? i.key.replace(/\.(jar|wasm|dll|so|dylib)$/i, "");
   }
+
+  const formats: Record<string, string> = { wasm: "WebAssembly", windows: "Windows library", linux: "Linux library", macos: "macOS library" };
 
   const versionItems = $derived(
     versions.map((v) => ({ value: v.id, label: `${v.versionNumber}`, hint: v.channel !== "release" ? v.channel : relative(v.published) })),
@@ -220,22 +227,28 @@
 
 <div class="flex h-full min-h-0 flex-col">
   <div class="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5">
-    <Segmented
-      bind:value={tab}
-      items={[
-        { value: "installed", label: `Installed${installed.length ? ` (${installed.length})` : ""}` },
-        { value: "browse", label: "Browse" },
-      ]}
-    />
+    {#if fileOnly}
+      <span class="text-[12.5px] font-medium">Installed{installed.length ? ` (${installed.length})` : ""}</span>
+    {:else}
+      <Segmented
+        bind:value={tab}
+        items={[
+          { value: "installed", label: `Installed${installed.length ? ` (${installed.length})` : ""}` },
+          { value: "browse", label: "Browse" },
+        ]}
+      />
+    {/if}
     <div class="ml-auto flex items-center gap-2">
       {#if tab === "installed"}
         {#if info?.content === "mods"}
           <Button size="sm" variant="ghost" onclick={() => (applyOpen = true)} title="Add or change mods to match a Modrinth modpack"><Layers /> Apply modpack</Button>
         {/if}
         <Button size="sm" variant="ghost" onclick={addFile}><FilePlus /> Add file</Button>
-        <Button size="sm" loading={checking} onclick={checkUpdates} disabled={!installed.length}>
-          {#if !checking}<RefreshCw />{/if} Check for updates
-        </Button>
+        {#if !fileOnly}
+          <Button size="sm" loading={checking} onclick={checkUpdates} disabled={!installed.length}>
+            {#if !checking}<RefreshCw />{/if} Check for updates
+          </Button>
+        {/if}
       {:else}
         {#if providers.length > 1}
           <Segmented size="sm" bind:value={provider} items={providers.map((p) => ({ value: p, label: p === "modrinth" ? "Modrinth" : "Hangar" }))} />
@@ -246,11 +259,22 @@
 
   {#if tab === "installed"}
     <div class="min-h-0 flex-1 overflow-y-auto">
+      {#if fileOnly}
+        <div class="border-b border-line px-5 py-2.5 text-[11.5px] leading-relaxed text-fg-3">
+          Pumpkin loads <span class="text-fg-2">.wasm</span> plugins on any system, and native ones built for this one. Get them from the plugin's author, built for
+          this Pumpkin version ({server.version}); a mismatched native plugin can crash the server. Changes apply after a restart, and the Console shows why a
+          plugin didn't load or what permissions it asks for.
+        </div>
+      {/if}
       {#if installed.length === 0 && !loadingInstalled}
         <div class="flex h-full flex-col items-center justify-center gap-3 text-[12.5px] text-fg-3">
           <Package class="size-6 opacity-60" />
           No {Noun.toLowerCase()} installed
-          <Button variant="primary" onclick={() => (tab = "browse")}><Search /> Browse {Noun.toLowerCase()}</Button>
+          {#if fileOnly}
+            <Button variant="primary" onclick={addFile}><FilePlus /> Add plugin file</Button>
+          {:else}
+            <Button variant="primary" onclick={() => (tab = "browse")}><Search /> Browse {Noun.toLowerCase()}</Button>
+          {/if}
         </div>
       {/if}
       {#each installed as item (item.key)}
@@ -265,6 +289,7 @@
             <div class="flex items-center gap-2">
               <span class="truncate text-[12.5px] font-medium">{title(item)}</span>
               {#if item.source}<span class="text-[10.5px] text-fg-3">{item.source.provider === "modrinth" ? "Modrinth" : "Hangar"}</span>{/if}
+              {#if fileOnly && item.meta.platform}<span class="text-[10.5px] text-fg-3">{formats[item.meta.platform] ?? item.meta.platform}</span>{/if}
             </div>
             <div class="truncate text-[11.5px] text-fg-3">
               {item.meta.version ?? item.source?.versionNumber ?? ""}{item.meta.authors.length ? ` · ${item.meta.authors.slice(0, 3).join(", ")}` : ""} · {item.key} · {bytes(item.size)}

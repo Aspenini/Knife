@@ -4,6 +4,7 @@
 pub mod hangar;
 pub mod jar;
 pub mod modrinth;
+pub mod native;
 pub mod pack;
 
 use crate::download::{sha1_file, Checksum, Http};
@@ -43,6 +44,9 @@ pub struct Target {
 impl Target {
     pub fn for_server(cfg: &ServerConfig) -> Result<Self> {
         let content = cfg.kind.content().ok_or_else(|| Error::Unsupported(format!("{} servers do not support plugins or mods", cfg.kind.name())))?;
+        if cfg.kind == ServerKind::Pumpkin {
+            return Err(Error::Unsupported("Pumpkin plugins aren't listed on Modrinth or Hangar. Add them from a file.".into()));
+        }
         Ok(Target {
             content,
             loaders: cfg.kind.modrinth_loaders().to_vec(),
@@ -52,6 +56,9 @@ impl Target {
     }
 
     pub fn providers(kind: ServerKind) -> Vec<Provider> {
+        if kind == ServerKind::Pumpkin {
+            return Vec::new();
+        }
         let mut v = vec![Provider::Modrinth];
         if kind.hangar_platform().is_some() {
             v.push(Provider::Hangar);
@@ -230,16 +237,17 @@ impl ContentStore {
     pub fn installed(&self, cfg: &ServerConfig) -> Result<Vec<InstalledItem>> {
         let dir = Self::dir(cfg)?;
         let meta = self.load_meta(cfg);
+        let off = disabled_suffix(cfg.kind);
         let mut out = Vec::new();
         let mut scan = |folder: &Path, forced_disabled: bool| -> Result<()> {
             let Ok(rd) = std::fs::read_dir(folder) else { return Ok(()) };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
                 let lower = name.to_ascii_lowercase();
-                let (key, enabled) = if lower.ends_with(".jar") {
+                let (key, enabled) = if is_content_file(cfg.kind, &lower) {
                     (name.clone(), !forced_disabled)
-                } else if lower.ends_with(".jar.disabled") {
-                    (name[..name.len() - DISABLED_SUFFIX.len()].to_string(), false)
+                } else if lower.strip_suffix(off).is_some_and(|base| is_content_file(cfg.kind, base)) {
+                    (name[..name.len() - off.len()].to_string(), false)
                 } else {
                     continue;
                 };
@@ -253,13 +261,13 @@ impl ContentStore {
                     path: path.strip_prefix(&cfg.path).unwrap_or(&path).to_string_lossy().replace('\\', "/"),
                     enabled,
                     size: e.metadata().map(|m| m.len()).unwrap_or(0),
-                    meta: jar::read(&path),
+                    meta: if cfg.kind == ServerKind::Pumpkin { native::read(&path) } else { jar::read(&path) },
                 });
             }
             Ok(())
         };
         scan(&dir, false)?;
-        if cfg.kind.content() == Some(ContentKind::Plugins) {
+        if cfg.kind.content() == Some(ContentKind::Plugins) && cfg.kind != ServerKind::Pumpkin {
             scan(&cfg.path.join(FORK_DISABLED_DIR), true)?;
         }
         out.sort_by(|a, b| {
@@ -281,7 +289,7 @@ impl ContentStore {
         }
         let dir = Self::dir(cfg)?;
         let current = cfg.path.join(&item.path);
-        let target = if enabled { dir.join(&item.key) } else { dir.join(format!("{}{DISABLED_SUFFIX}", item.key)) };
+        let target = if enabled { dir.join(&item.key) } else { dir.join(format!("{}{}", item.key, disabled_suffix(cfg.kind))) };
         if target.exists() {
             return Err(Error::AlreadyExists { path: target.file_name().unwrap().into() });
         }
@@ -312,10 +320,12 @@ impl ContentStore {
     /// Copy a local jar into the content folder (e.g. dragged in by the user).
     pub fn add_local(&self, cfg: &ServerConfig, src: &Path) -> Result<String> {
         let name = src.file_name().map(|n| n.to_string_lossy().to_string()).ok_or_else(|| Error::validation("file", "has no name"))?;
-        if !name.to_ascii_lowercase().ends_with(".jar") {
+        if cfg.kind == ServerKind::Pumpkin {
+            native::check(src, &name).map_err(Error::Incompatible)?;
+        } else if !name.to_ascii_lowercase().ends_with(".jar") {
             return Err(Error::validation("file", "must be a .jar file"));
         }
-        let meta = jar::read(src);
+        let meta = if cfg.kind == ServerKind::Pumpkin { jar::JarMeta::default() } else { jar::read(src) };
         if let Some(p) = meta.platform.as_deref() {
             if !platform_compatible(cfg.kind, p) {
                 return Err(Error::Incompatible(format!(
@@ -327,11 +337,29 @@ impl ContentStore {
         let dir = Self::dir(cfg)?;
         std::fs::create_dir_all(&dir)?;
         let dest = dir.join(&name);
-        if dest.exists() || dir.join(format!("{name}{DISABLED_SUFFIX}")).exists() {
+        if dest.exists() || dir.join(format!("{name}{}", disabled_suffix(cfg.kind))).exists() {
             return Err(Error::AlreadyExists { path: name.into() });
         }
         std::fs::copy(src, dest)?;
         Ok(name)
+    }
+}
+
+/// Whether a file in the content folder is a plugin or mod (lowercase name).
+fn is_content_file(kind: ServerKind, lower: &str) -> bool {
+    if kind == ServerKind::Pumpkin {
+        native::by_name(lower).is_some()
+    } else {
+        lower.ends_with(".jar")
+    }
+}
+
+/// What Knife appends to switch a plugin or mod off: Pumpkin skips `.deactivated`.
+fn disabled_suffix(kind: ServerKind) -> &'static str {
+    if kind == ServerKind::Pumpkin {
+        native::DEACTIVATED_SUFFIX
+    } else {
+        DISABLED_SUFFIX
     }
 }
 
@@ -597,6 +625,10 @@ pub struct UpdateInfo {
 
 /// Identify untracked files via Modrinth and find newer compatible versions.
 pub async fn check_updates(http: &Http, store: &ContentStore, cfg: &ServerConfig) -> Result<Vec<UpdateInfo>> {
+    // Nothing to check against when no repository lists this server's plugins.
+    if Target::providers(cfg.kind).is_empty() {
+        return Ok(Vec::new());
+    }
     let target = Target::for_server(cfg)?;
     let installed = {
         let (store_dir, cfg2) = (store.meta_dir.clone(), cfg.clone());
@@ -716,6 +748,46 @@ mod tests {
         assert!(store.installed(&c).unwrap().iter().all(|i| i.enabled));
         assert!(sanitize_file_name("../../evil.jar").unwrap() == "evil.jar");
         assert!(sanitize_file_name("x.exe").is_err());
+    }
+
+    #[test]
+    fn pumpkin_plugin_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let meta = tempfile::tempdir().unwrap();
+        let store = ContentStore::new(meta.path().to_path_buf());
+        let c = cfg(dir.path(), ServerKind::Pumpkin);
+        assert!(Target::providers(ServerKind::Pumpkin).is_empty());
+        assert!(Target::for_server(&c).is_err(), "no repository search for Pumpkin");
+        let plugins = dir.path().join("plugins");
+        std::fs::create_dir_all(&plugins).unwrap();
+        std::fs::write(plugins.join("hello.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(plugins.join("old.wasm.deactivated"), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(plugins.join("permission_cache.json"), b"{}").unwrap();
+        std::fs::write(plugins.join("paper.jar"), b"PK").unwrap();
+        let items = store.installed(&c).unwrap();
+        let keys: Vec<(&str, bool)> = items.iter().map(|i| (i.key.as_str(), i.enabled)).collect();
+        assert_eq!(keys, vec![("hello.wasm", true), ("old.wasm", false)]);
+        assert_eq!(items[0].meta.platform.as_deref(), Some("wasm"));
+
+        store.set_enabled(&c, "hello.wasm", false).unwrap();
+        assert!(plugins.join("hello.wasm.deactivated").is_file(), "switched off the way Pumpkin skips");
+        store.set_enabled(&c, "old.wasm", true).unwrap();
+        assert!(plugins.join("old.wasm").is_file());
+
+        // Adding: a real .wasm is copied; a jar and a fake are refused.
+        let src = dir.path().join("new.wasm");
+        std::fs::write(&src, b"\0asm\x01\0\0\0").unwrap();
+        assert_eq!(store.add_local(&c, &src).unwrap(), "new.wasm");
+        assert!(plugins.join("new.wasm").is_file());
+        let jar = dir.path().join("x.jar");
+        std::fs::write(&jar, b"PK\x03\x04").unwrap();
+        assert!(matches!(store.add_local(&c, &jar), Err(Error::Incompatible(_))));
+        let fake = dir.path().join("fake.dll");
+        std::fs::write(&fake, b"not a library").unwrap();
+        assert!(store.add_local(&c, &fake).is_err());
+        // Paper servers still take jars only.
+        let paper = cfg(dir.path(), ServerKind::Paper);
+        assert!(store.add_local(&paper, &src).is_err());
     }
 
     #[test]
