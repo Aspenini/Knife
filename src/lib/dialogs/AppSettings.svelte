@@ -161,6 +161,9 @@
     <Row label="Close button minimizes to tray" help="Closing the window keeps Knife and your servers running in the tray. Quit from the tray icon's menu.">
       <Switch bind:checked={s.closeToTray} label="Close button minimizes to tray" />
     </Row>
+    <Row label="Show your public address" help="Next to each server's address, show the one players outside your network use (after port forwarding). Knife asks a public IP service (ipify) for it.">
+      <Switch bind:checked={s.publicAddress} label="Show your public address" />
+    </Row>
     <Row label="Show snapshots and pre-releases">
       <Switch bind:checked={s.showSnapshots} label="Show snapshots" />
     </Row>

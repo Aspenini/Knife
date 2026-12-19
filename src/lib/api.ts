@@ -81,6 +81,7 @@ export const api = {
   changeSoftware: (id: string, version: string, loader: string | null) =>
     call<string>("change_software", { id, version, loader }),
   overview: (id: string) => call<T.Overview>("server_overview", { id }),
+  publicIp: (refresh = false) => call<string>("public_ip", { refresh }),
 
   start: (id: string) => call<void>("start_server", { id }),
   stop: (id: string) => call<void>("stop_server", { id }),

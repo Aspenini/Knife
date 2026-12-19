@@ -200,6 +200,8 @@ pub struct Overview {
     pub id: ServerId,
     pub port: Option<u16>,
     pub address: String,
+    /// This computer's address on the local network, if the server listens there.
+    pub lan_address: Option<String>,
     pub disk_bytes: u64,
     pub eula_accepted: bool,
     pub java: Option<JavaRuntime>,
@@ -935,6 +937,16 @@ impl Knife {
         Ok(())
     }
 
+    /// The public IPv4 address of this internet connection, for players outside the
+    /// local network (with the port forwarded). Asks a public IP service, so only
+    /// when the user has turned on `public_address`.
+    pub async fn public_ip(&self, refresh: bool) -> Result<String> {
+        if !self.settings().public_address {
+            return Err(Error::Other("Turn on \"Show your public address\" in Settings first.".into()));
+        }
+        Ok(crate::netaddr::public_ipv4(&self.http, refresh).await?.to_string())
+    }
+
     pub async fn overview(&self, id: ServerId) -> Result<Overview> {
         let cfg = self.server(id)?;
         let port = self.server_port(&cfg);
@@ -959,6 +971,9 @@ impl Knife {
         Ok(Overview {
             id,
             port,
+            lan_address: crate::netaddr::lan_ipv4()
+                .filter(|lan| crate::netaddr::reachable_on(ip.as_deref(), *lan))
+                .map(|lan| format!("{lan}:{}", port.unwrap_or(25565))),
             address: format!("{}:{}", ip.unwrap_or_else(|| "localhost".into()), port.unwrap_or(25565)),
             disk_bytes,
             eula_accepted: !cfg.kind.needs_eula() || config::eula_accepted(&cfg.path),

@@ -19,6 +19,7 @@ pub mod java;
 pub mod kind;
 mod manager;
 pub mod model;
+pub mod netaddr;
 pub mod modpack;
 pub mod ping;
 pub mod players;

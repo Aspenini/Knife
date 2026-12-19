@@ -191,6 +191,11 @@ async fn server_overview(s: State<'_, AppState>, id: ServerId) -> R<Overview> {
     s.knife.overview(id).await
 }
 
+#[tauri::command]
+async fn public_ip(s: State<'_, AppState>, refresh: bool) -> R<String> {
+    s.knife.public_ip(refresh).await
+}
+
 // -- runtime ---------------------------------------------------------------
 
 #[tauri::command]
@@ -607,6 +612,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         reorder_servers,
         change_software,
         server_overview,
+        public_ip,
         start_server,
         stop_server,
         restart_server,

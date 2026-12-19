@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { Play, Square, RotateCw, Skull, Copy as CopyIcon } from "@lucide/svelte";
+  import { Play, Square, RotateCw, Skull } from "@lucide/svelte";
   import { app, type ViewName } from "../state.svelte";
   import { api } from "../api";
   import Button from "../ui/Button.svelte";
   import IconButton from "../ui/IconButton.svelte";
   import StatusDot from "./StatusDot.svelte";
   import KindIcon from "./KindIcon.svelte";
+  import AddressMenu from "./AddressMenu.svelte";
   import { bytes, duration } from "../format";
   import { confirm } from "../ui/confirm.svelte";
-  import type { ServerConfig } from "../types";
+  import type { Overview, ServerConfig } from "../types";
   import { onMount } from "svelte";
 
   let { server }: { server: ServerConfig } = $props();
@@ -20,7 +21,7 @@
   const active = $derived(status === "running" || status === "starting" || status === "stopping");
   const busy = $derived(Object.values(app.tasks).some((t) => t.serverId === server.id && t.state === "running"));
   let now = $state(Date.now());
-  let address = $state<string | null>(null);
+  let overview = $state<Overview | null>(null);
   let pending = $state(false);
 
   onMount(() => {
@@ -31,7 +32,7 @@
   $effect(() => {
     const id = server.id;
     void status;
-    api.overview(id).then((o) => (address = o.address)).catch(() => (address = null));
+    api.overview(id).then((o) => (overview = o)).catch(() => (overview = null));
   });
 
   const tabs = $derived.by(() => {
@@ -63,12 +64,6 @@
     if (r.ok) api.kill(server.id).catch((e) => app.fail(e));
   }
 
-  function copyAddress() {
-    if (!address) return;
-    navigator.clipboard.writeText(address);
-    app.toast("info", `Copied ${address}`);
-  }
-
   const statusLabel = $derived(
     { stopped: "Stopped", starting: "Starting", running: "Running", stopping: "Stopping", crashed: "Crashed" }[status],
   );
@@ -86,11 +81,9 @@
         <span class={status === "crashed" ? "text-err" : status === "running" ? "text-ok" : ""}>{statusLabel}</span>
         <span>·</span>
         <span>{info?.name} {server.version === "latest" ? "" : server.version}</span>
-        {#if address}
+        {#if overview && overview.id === server.id}
           <span>·</span>
-          <button class="group inline-flex items-center gap-1 hover:text-fg" title="Copy address" onclick={copyAddress}>
-            {address}<CopyIcon class="size-3 opacity-0 group-hover:opacity-100" />
-          </button>
+          <AddressMenu {overview} />
         {/if}
       </div>
     </div>

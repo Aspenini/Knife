@@ -194,6 +194,9 @@ pub struct AppSettings {
     pub backups_dir: PathBuf,
     /// Closing the window hides it to the tray; servers keep running.
     pub close_to_tray: bool,
+    /// Look up the internet connection's public address (from a public IP service)
+    /// to show next to each server's address.
+    pub public_address: bool,
 }
 
 impl Default for AppSettings {
@@ -209,6 +212,7 @@ impl Default for AppSettings {
             show_snapshots: false,
             backups_dir: PathBuf::new(),
             close_to_tray: false,
+            public_address: false,
         }
     }
 }
@@ -221,6 +225,7 @@ mod tests {
     fn settings_without_close_to_tray_default_to_off() {
         let s: AppSettings = serde_json::from_str(r#"{"theme":"dark","autoDownloadJava":false}"#).unwrap();
         assert!(!s.close_to_tray);
+        assert!(!s.public_address, "no lookups unless turned on");
         assert!(!s.auto_download_java);
         let s: AppSettings = serde_json::from_str(r#"{"closeToTray":true}"#).unwrap();
         assert!(s.close_to_tray);

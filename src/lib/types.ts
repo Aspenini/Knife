@@ -103,6 +103,7 @@ export interface AppSettings {
   backupsDir: string;
   /** Closing the window hides it to the tray instead of quitting. */
   closeToTray: boolean;
+  publicAddress: boolean;
 }
 
 export type Status = "stopped" | "starting" | "running" | "stopping" | "crashed";
@@ -204,6 +205,7 @@ export interface Overview {
   id: string;
   port: number | null;
   address: string;
+  lanAddress: string | null;
   diskBytes: number;
   eulaAccepted: boolean;
   java: JavaRuntime | null;
