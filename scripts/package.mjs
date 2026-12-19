@@ -1,11 +1,13 @@
-// Build a portable, ready-to-ship copy of Knife into target/dist:
-//   target/dist/Knife-<version>-<os>-<arch>/   the folder
-//   target/dist/Knife-<version>-<os>-<arch>.zip
+// Build ready-to-ship copies of Knife into target/dist:
+//   target/dist/Knife-<version>-<os>-<arch>/            the portable folder
+//   target/dist/Knife-<version>-<os>-<arch>.zip         the same, zipped
+//   target/dist/Knife-<version>-windows-<arch>-setup.exe the installer (Windows only)
 //
-// Run with `just build` (or `node scripts/package-portable.mjs`).
+// The portable copy keeps its data next to it; the installed app uses the normal
+// per-user data folder. Run with `just build` (or `node scripts/package.mjs`).
 
 import { execFileSync, execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +21,7 @@ const name = `Knife-${version}-${os}-${arch}`;
 const distDir = join(root, "target", "dist");
 const outDir = join(distDir, name);
 const zipPath = join(distDir, `${name}.zip`);
+const setupPath = join(distDir, `${name}-setup.exe`);
 function run(cmd, args, opts = {}) {
   console.log(`> ${cmd} ${args.join(" ")}`);
   execFileSync(cmd, args, { cwd: root, stdio: "inherit", ...opts });
@@ -34,13 +37,15 @@ function npm(args) {
 // 1. Dependencies and a release build. The frontend is built by Tauri's
 //    beforeBuildCommand and embedded in the executable.
 if (!existsSync(join(root, "node_modules"))) npm(["ci"]);
-// macOS ships as an .app bundle; elsewhere the executable is the whole app.
-const bundleArgs = platform === "darwin" ? ["--bundles", "app"] : ["--no-bundle"];
+// macOS ships as an .app bundle and Windows also gets an NSIS installer (Tauri fetches
+// NSIS itself on first use). On Linux the executable is the whole app.
+const bundleArgs = { darwin: ["--bundles", "app"], win32: ["--bundles", "nsis"] }[platform] ?? ["--no-bundle"];
 npm(["run", "tauri", "--", "build", ...bundleArgs]);
 
 // 2. Assemble the folder.
 rmSync(outDir, { recursive: true, force: true });
 rmSync(zipPath, { force: true });
+rmSync(setupPath, { force: true });
 mkdirSync(outDir, { recursive: true });
 
 const release = join(root, "target", "release");
@@ -75,4 +80,12 @@ if (platform === "win32") {
   run("zip", ["-r", "-y", "-q", zipPath, name], { cwd: distDir });
 }
 
-console.log(`\nPortable build ready:\n  ${outDir}\n  ${zipPath}`);
+// 4. The installer, renamed to match the portable files.
+if (platform === "win32") {
+  const nsisDir = join(release, "bundle", "nsis");
+  const built = existsSync(nsisDir) ? readdirSync(nsisDir).find((f) => f.startsWith(`${conf.productName}_${version}_`) && f.endsWith("-setup.exe")) : undefined;
+  if (!built) throw new Error(`Installer not found in ${nsisDir}`);
+  cpSync(join(nsisDir, built), setupPath);
+}
+
+console.log(`\nBuild ready:\n  ${outDir}\n  ${zipPath}${platform === "win32" ? `\n  ${setupPath}` : ""}`);

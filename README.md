@@ -56,13 +56,17 @@ npm install
 npm run tauri dev
 ```
 
-### Portable build
+### Release build
 
 ```sh
 just build
 ```
 
-This needs [`just`](https://github.com/casey/just). It writes `target/dist/Knife-<version>-<os>-<arch>/` and a matching `.zip`, ready to ship. On Windows and Linux the folder holds the executable and a `portable` marker, which makes Knife keep its settings, servers, Java and logs in a `data` folder beside it. Delete the marker to use the normal per-user data folder instead. To update a portable copy, copy the new zip's files over the folder; the `data` folder is kept. On macOS the folder holds `Knife.app`, which uses the normal data folder. The Linux build still needs WebKitGTK installed on the system.
+This needs [`just`](https://github.com/casey/just). It writes `target/dist/Knife-<version>-<os>-<arch>/` and a matching `.zip`, ready to ship, and on Windows also `Knife-<version>-windows-<arch>-setup.exe`.
+
+The installer installs for the current user, without an administrator prompt, into `%LOCALAPPDATA%\Knife`, and adds a Start menu shortcut. The installed app keeps its data in the normal per-user data folder (see [Where things live](#where-things-live)). Running a newer installer over it keeps servers and settings. Uninstalling keeps the data unless you tick "Delete the application data"; if servers are stored in the data folder, the uninstaller then asks again before deleting them. The first build downloads NSIS into Tauri's cache.
+
+In the portable copy, on Windows and Linux, the folder holds the executable and a `portable` marker, which makes Knife keep its settings, servers, Java and logs in a `data` folder beside it. Delete the marker to use the normal per-user data folder instead. To update a portable copy, copy the new zip's files over the folder; the `data` folder is kept. On macOS the folder holds `Knife.app`, which uses the normal data folder. The Linux build still needs WebKitGTK installed on the system.
 
 ### Installers
 
@@ -111,7 +115,7 @@ Knife doesn't update itself, so there's no updater and no signing key. On launch
 To release:
 
 1. Set the new version in `src-tauri/tauri.conf.json`, in `[workspace.package]` in the root `Cargo.toml` (the update check compares against this one) and in `package.json`.
-2. Build on each platform: `npm run tauri build` for installers (in `target/release/bundle/`) and `just build` for the portable zip (in `target/dist/`).
+2. Build on each platform with `just build` (the portable zip, plus the installer on Windows, in `target/dist/`). For macOS `.dmg` or Linux AppImage, `.deb` and `.rpm` packages, run `npm run tauri build` (in `target/release/bundle/`).
 3. Create a GitHub release tagged `v<version>`, upload the files and publish it. Drafts and pre-releases are ignored by the update check.
 
 If you fork Knife, change `LATEST_RELEASE_API` in `crates/knife-core/src/release.rs` to your repository.
