@@ -118,13 +118,13 @@ If you fork Knife, change `LATEST_RELEASE_API` in `crates/knife-core/src/release
 
 Code signing for Windows (Authenticode) and macOS (Developer ID plus notarization) is optional. Without it, Windows SmartScreen and macOS Gatekeeper warn users the first time they open Knife. Configure it in `bundle.windows` and `bundle.macOS` if you get certificates.
 
-The bundle identifier is `app.knife.manager`. Changing it after release moves the app's data folder.
+The bundle identifier is `com.aspenini.knife`. Changing it after release moves the app's data folder.
 
 ## Where things live
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| App data (settings, server list, Java, caches) | `%APPDATA%\app.knife.manager` | `~/Library/Application Support/app.knife.manager` | `~/.local/share/app.knife.manager` |
+| App data (settings, server list, Java, caches) | `%APPDATA%\com.aspenini.knife` | `~/Library/Application Support/com.aspenini.knife` | `~/.local/share/com.aspenini.knife` |
 | New servers (default) | `<app data>\servers` | same | same |
 | Backups (default; can be changed in Settings) | `<app data>\backups\<server id>` | same | same |
 | Logs | `<app data>\logs` | same | same |
