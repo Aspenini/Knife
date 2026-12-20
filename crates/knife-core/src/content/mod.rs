@@ -461,7 +461,9 @@ pub async fn plan_install(
         .iter()
         .find(|i| i.source.as_ref().map(|s| s.project_id == version.project_id).unwrap_or(false))
         .map(|i| i.key.clone());
-    let mut queue: VecDeque<(ContentVersion, String, Option<String>, bool, Option<String>)> = VecDeque::new();
+    // (version, title, icon, requested by the user, file it replaces)
+    type Pending = (ContentVersion, String, Option<String>, bool, Option<String>);
+    let mut queue: VecDeque<Pending> = VecDeque::new();
     queue.push_back((version, title, icon_url, true, replaces));
     let mut seen: HashSet<String> = HashSet::new();
     while let Some((v, title, icon, requested, replaces)) = queue.pop_front() {

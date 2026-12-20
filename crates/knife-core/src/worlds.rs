@@ -156,8 +156,12 @@ fn modern_level_types(minecraft: &str) -> bool {
     crate::version::at_least(minecraft, "1.19")
 }
 
+/// What `level.dat` says about a world: generation settings, game version, last
+/// played, difficulty and spawn point.
+type LevelInfo = (Option<Generation>, Option<String>, Option<DateTime<Utc>>, Option<String>, Option<[i32; 3]>);
+
 /// Read what can be read about a generated world.
-fn read_generated(dir: &Path, server_version: &str) -> (Option<Generation>, Option<String>, Option<DateTime<Utc>>, Option<String>, Option<[i32; 3]>) {
+fn read_generated(dir: &Path, server_version: &str) -> LevelInfo {
     let Some(level) = read_nbt(&dir.join("level.dat")) else { return (None, None, None, None, None) };
     let data = get(&level, &["Data"]).unwrap_or(&level);
     let version = as_str(get(data, &["Version", "Name"]));

@@ -80,7 +80,7 @@ pub fn requirement_for(kind: ServerKind, min: u32) -> JavaRequirement {
 
 fn major_from_version(v: &str) -> Option<u32> {
     let v = v.trim().trim_matches('"');
-    let mut parts = v.split(|c: char| c == '.' || c == '_' || c == '+' || c == '-');
+    let mut parts = v.split(['.', '_', '+', '-']);
     let first: u32 = parts.next()?.parse().ok()?;
     if first == 1 {
         parts.next()?.parse().ok()
@@ -134,13 +134,7 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
 
 /// Find a Java home inside an extracted archive root (handles macOS bundles).
 fn find_home(root: &Path) -> Option<PathBuf> {
-    let candidates = [root.to_path_buf(), root.join("Contents").join("Home")];
-    for c in candidates {
-        if c.join("bin").join(java_exe()).is_file() {
-            return Some(c);
-        }
-    }
-    None
+    [root.to_path_buf(), root.join("Contents").join("Home")].into_iter().find(|c| c.join("bin").join(java_exe()).is_file())
 }
 
 fn candidate_homes(paths: &Paths) -> Vec<(PathBuf, bool)> {

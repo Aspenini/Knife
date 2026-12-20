@@ -25,9 +25,7 @@ use uuid::Uuid;
 
 type R<T> = std::result::Result<T, Error>;
 
-fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> impl std::future::Future<Output = R<T>> {
-    async move { tokio::task::spawn_blocking(f).await.map_err(|e| Error::other(e.to_string()))? }
-}
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> { tokio::task::spawn_blocking(f).await.map_err(|e| Error::other(e.to_string()))? }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

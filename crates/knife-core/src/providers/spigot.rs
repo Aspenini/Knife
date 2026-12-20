@@ -57,7 +57,7 @@ pub async fn install(c: &Catalog, req: &InstallRequest<'_>, task: &TaskHandle) -
         log.push(line.to_string());
         // BuildTools prints many progress lines; use them as a coarse progress signal.
         steps += 1;
-        if steps % 25 == 0 {
+        if steps.is_multiple_of(25) {
             task.fraction((steps as f64 / 4000.0).min(0.95));
         }
     })

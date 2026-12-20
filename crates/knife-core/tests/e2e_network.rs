@@ -227,10 +227,7 @@ async fn join(port: u16, protocol: i32, name: &str) -> Result<(), String> {
             }
         }
     };
-    match tokio::time::timeout(Duration::from_secs(5), configure).await {
-        Ok(Err(e)) => return Err(e),
-        _ => {}
-    }
+    if let Ok(Err(e)) = tokio::time::timeout(Duration::from_secs(5), configure).await { return Err(e) }
     Ok(())
 }
 

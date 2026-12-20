@@ -55,7 +55,7 @@ pub async fn forge_versions(c: &Catalog, game: &str) -> Result<Vec<LoaderVersion
         .into_iter()
         .filter(|f| forge_game(f) == game)
         .map(|full| {
-            let forge_part = full.splitn(2, '-').nth(1).unwrap_or(&full).to_string();
+            let forge_part = full.split_once('-').map(|x| x.1).unwrap_or(&full).to_string();
             let rec = recommended.as_deref().map(|r| forge_part == r || forge_part.starts_with(&format!("{r}-"))).unwrap_or(false);
             LoaderVersion { id: full, stable: true, recommended: rec }
         })
@@ -65,7 +65,7 @@ pub async fn forge_versions(c: &Catalog, game: &str) -> Result<Vec<LoaderVersion
 }
 
 fn forge_tail(full: &str) -> &str {
-    full.splitn(2, '-').nth(1).unwrap_or(full)
+    full.split_once('-').map(|x| x.1).unwrap_or(full)
 }
 
 /// Minecraft version a NeoForge version targets.

@@ -124,7 +124,10 @@ pub fn set(doc: &str, path: &[&str], value: Scalar) -> String {
             None => {
                 let (_, end, child_indent) = child_range(&lines, cur);
                 let ind = child_indent.unwrap_or_else(|| cur.map(|c| indent_of(&lines[c]) + 2).unwrap_or(0));
-                let insert_at = if cur.is_some() { end.max(cur.unwrap() + 1) } else { lines.len() };
+                let insert_at = match cur {
+                    Some(c) => end.max(c + 1),
+                    None => lines.len(),
+                };
                 let line = if last {
                     format!("{}{}: {}", " ".repeat(ind), render_key(key), value.render())
                 } else {

@@ -145,7 +145,7 @@ pub fn read(world_dir: &Path) -> Result<Option<Vec<GameRule>>> {
             Some(GameRule { name: k.clone(), value, boolean })
         })
         .collect();
-    out.sort_by(|a, b| label(&a.name).to_ascii_lowercase().cmp(&label(&b.name).to_ascii_lowercase()));
+    out.sort_by_key(|a| label(&a.name).to_ascii_lowercase());
     Ok(Some(out))
 }
 

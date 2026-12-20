@@ -1442,8 +1442,10 @@ impl Knife {
         let mut ports = HashSet::new();
         for b in resolved.iter().filter(|b| b.server.is_some()) {
             let port = b.address.rsplit(':').next().and_then(|p| p.parse::<u16>().ok());
-            if port.is_some() && (port == proxy_port || !ports.insert(port)) {
-                return Err(Error::validation("Port", format!("{} uses port {} which is already taken in this network", b.name, port.unwrap())));
+            if let Some(p) = port {
+                if port == proxy_port || !ports.insert(port) {
+                    return Err(Error::validation("Port", format!("{} uses port {p} which is already taken in this network", b.name)));
+                }
             }
         }
         proxy::write_proxy_config(cfg.kind, &cfg.path, &resolved, settings.forwarding)?;

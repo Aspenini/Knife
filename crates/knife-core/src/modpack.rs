@@ -381,7 +381,7 @@ pub fn inspect(path: &Path) -> Result<ModpackInfo> {
             bundled: true,
         });
     }
-    files.sort_by(|a, b| a.path.to_ascii_lowercase().cmp(&b.path.to_ascii_lowercase()));
+    files.sort_by_key(|a| a.path.to_ascii_lowercase());
     let warnings = file_warnings(&files);
 
     Ok(ModpackInfo {

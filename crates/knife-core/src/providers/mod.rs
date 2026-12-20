@@ -57,11 +57,14 @@ pub struct InstallOutcome {
     pub build: Option<String>,
 }
 
+/// A cached response and when it was fetched.
+type CacheEntry = (Instant, Arc<serde_json::Value>);
+
 /// Version catalog with a short-lived in-memory cache.
 #[derive(Clone)]
 pub struct Catalog {
     pub(crate) http: Http,
-    cache: Arc<Mutex<HashMap<String, (Instant, Arc<serde_json::Value>)>>>,
+    cache: Arc<Mutex<HashMap<String, CacheEntry>>>,
 }
 
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);

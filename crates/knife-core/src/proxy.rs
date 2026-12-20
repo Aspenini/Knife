@@ -72,14 +72,13 @@ pub fn initialize(kind: ServerKind, dir: &Path, port: u16) -> Result<()> {
             }
             ensure_secret(dir)?;
         }
-        ServerKind::Waterfall | ServerKind::BungeeCord => {
-            if !dir.join("config.yml").exists() {
+        ServerKind::Waterfall | ServerKind::BungeeCord
+            if !dir.join("config.yml").exists() => {
                 let yaml = format!(
                     "listeners:\n- host: 0.0.0.0:{port}\n  query_port: {port}\n  motd: '&1Another Bungee server'\n  max_players: 100\n  priorities: []\n  force_default_server: false\n  forced_hosts: {{}}\n  tab_list: GLOBAL_PING\n  ping_passthrough: false\nservers: {{}}\nip_forward: true\nonline_mode: true\n"
                 );
                 write_atomic(&dir.join("config.yml"), yaml.as_bytes())?;
             }
-        }
         _ => {}
     }
     Ok(())
